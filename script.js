@@ -38,10 +38,10 @@ const state = {
     membersCount: 1,
   },
   apiBase: "",
-  streak: 11,
-  verifiedCount: 6,
-  todayChecks: 2,
-  activeExerciseIndex: 2,
+  streak: 0,
+  verifiedCount: 0,
+  todayChecks: 0,
+  activeExerciseIndex: 0,
   tracePercent: 0,
   traceCleanMs: 0,
   traceRequiredMs: 10_000,
@@ -594,12 +594,12 @@ function currentInviteGroupSnapshot({ groupId } = {}) {
   const id = String(groupId || fallback.id || "").trim();
   if (!id) return null;
 
-  const fromForm = {
+  const fromForm = screens.create.classList.contains("active") ? {
     name: document.querySelector("#group-name-input")?.value,
     deadline: document.querySelector("#deadline-input")?.value,
     feeLabel: document.querySelector("#fee-input")?.value,
     destinationLabel: document.querySelector("#destination-input")?.value,
-  };
+  } : {};
 
   const name = String(fromForm.name || fallback.name || "Nieuwe groep").trim();
   const deadline = String(fromForm.deadline || fallback.deadline || "22:00").trim();
@@ -660,7 +660,7 @@ async function copyToClipboard(text) {
 
 function currentInviteGroupId() {
   const createNew = Boolean(document.querySelector("#create-new-toggle")?.checked);
-  if (createNew && state.createDraftGroupId) return state.createDraftGroupId;
+  if (screens.create.classList.contains("active") && createNew && state.createDraftGroupId) return state.createDraftGroupId;
   return state.group?.id || "";
 }
 
@@ -705,9 +705,9 @@ async function copyCurrentInviteLink() {
   if (!link) return;
   const ok = await copyToClipboard(link);
   showSheet({
-    label: "Invite",
-    title: ok ? "Link gekopieerd" : "Kopiëren mislukt",
-    message: ok ? "De invite link staat op je clipboard." : "Browser blokkeerde clipboard. Selecteer de link en kopieer handmatig.",
+    label: "Uitnodiging",
+    title: ok ? "Link gekopieerd" : "Kopieer de link handmatig",
+    message: ok ? `Groepscode: ${joinCode}. Deel de volledige link met je team.` : link,
   });
 }
 
@@ -1067,6 +1067,8 @@ const vision = {
   stream: null,
   timer: null,
   traceTimer: null,
+  requesting: false,
+  session: 0,
   raf: null,
   lastDetections: [],
   lastPoseLandmarks: [],
@@ -1305,6 +1307,7 @@ function scheduleOnboardingDraftSave() {
 }
 
 function clearOnboardingDraft() {
+  window.clearTimeout(onboardingDraftTimer);
   try {
     localStorage.removeItem(ONBOARD_DRAFT_KEY);
   } catch {
@@ -1313,10 +1316,6 @@ function clearOnboardingDraft() {
 }
 
 function enterOnboarding({ mode = "setup", returnTo = "home" } = {}) {
-  if (splashBootTimer) {
-    window.clearTimeout(splashBootTimer);
-    splashBootTimer = null;
-  }
   state.onboardingMode = mode;
   state.onboardingReturnTo = returnTo;
   const invite = state.pendingInvite;
@@ -1325,11 +1324,8 @@ function enterOnboarding({ mode = "setup", returnTo = "home" } = {}) {
   const backButton = document.querySelector("#onboard-back");
   if (backButton) backButton.classList.toggle("hidden", mode !== "edit");
 
-  const submit = document.querySelector("#onboard-submit");
-  if (submit) submit.textContent = mode === "edit" ? "Update setup" : "Start Pressure";
-
-  const skip = document.querySelector("#skip-onboarding");
-  if (skip) skip.textContent = mode === "edit" ? "Reset lokale setup" : "Ga door zonder account";
+  setText("#setup-title", mode === "edit" ? "Profiel en groep" : "Stel je team in");
+  setText("#skip-onboarding", mode === "edit" ? "Lokale instellingen wissen" : "Eerst zelf proberen");
 
   const nameField = document.querySelector("#onboard-name");
   const emailField = document.querySelector("#onboard-email");
@@ -1343,9 +1339,10 @@ function enterOnboarding({ mode = "setup", returnTo = "home" } = {}) {
 
   const draft = mode === "setup" && !invite?.join ? loadOnboardingDraft() : null;
 
-  if (nameField) nameField.value = draft?.name || state.user.name || "";
+  const fresh = mode === "setup" && !state.onboardingComplete;
+  if (nameField) nameField.value = draft?.name ?? (fresh && state.user.name === "Jij" ? "" : state.user.name);
   if (emailField) emailField.value = draft?.email || state.user.email || "";
-  if (groupField) groupField.value = invite?.groupPayload?.name || draft?.groupName || state.group.name || "";
+  if (groupField) groupField.value = draft?.groupName ?? (fresh && state.group.name === "Jouw Pressure Team" ? "" : state.group.name);
   if (groupCodeField) groupCodeField.value = invite?.join || draft?.groupCode || "";
   if (deadlineField) deadlineField.value = invite?.groupPayload?.deadline || draft?.deadline || state.group.deadline || "22:00";
   if (feeField) feeField.value = invite?.groupPayload?.feeLabel || draft?.fee || state.group.feeLabel || "EUR 10";
@@ -1356,14 +1353,24 @@ function enterOnboarding({ mode = "setup", returnTo = "home" } = {}) {
   if (invite?.join) state.onboardingGroupMode = "join";
   else if (draft?.mode === "join" || draft?.mode === "create") state.onboardingGroupMode = draft.mode;
   const prefilledApiBase = normalizeApiBase(invite?.apiBase || draft?.apiBase || state.apiBase || "");
-  setOnboardingGroupMode(state.onboardingGroupMode || "create", { focus: false });
+  document.querySelector("#onboard-connections").open = Boolean(prefilledApiBase || supabaseUrlField?.value);
+  refreshStorageNote();
+  setOnboardingGroupMode(state.onboardingGroupMode || "create");
   setApiStatus(prefilledApiBase ? "neutral" : "bad", prefilledApiBase ? "Ongetest" : "Offline");
   syncOnboardingBackendActions();
   showScreen("onboard");
   state.pendingInvite = null;
 }
 
-function setOnboardingGroupMode(mode, { focus = true } = {}) {
+function refreshStorageNote() {
+  const connected = document.querySelector("#onboard-api-base").value.trim() ||
+    document.querySelector("#onboard-supabase-url").value.trim();
+  document.querySelector("#storage-note").classList.toggle("hidden", Boolean(connected));
+}
+
+document.querySelector("#onboard-connections").addEventListener("input", refreshStorageNote);
+
+function setOnboardingGroupMode(mode) {
   const next = mode === "join" ? "join" : "create";
   state.onboardingGroupMode = next;
 
@@ -1387,9 +1394,8 @@ function setOnboardingGroupMode(mode, { focus = true } = {}) {
   if (fee) fee.toggleAttribute("required", next === "create");
   if (groupCode) groupCode.toggleAttribute("required", next === "join");
 
-  if (!focus) return;
-  if (next === "join" && groupCode instanceof HTMLElement) groupCode.focus();
-  if (next === "create" && groupName instanceof HTMLElement) groupName.focus();
+  setText("#onboard-submit", next === "join" ? "Aan groep deelnemen" :
+    state.onboardingMode === "edit" ? "Wijzigingen opslaan" : "Groep maken en starten");
 }
 
 function syncNav(activeName) {
@@ -1403,10 +1409,6 @@ function syncNav(activeName) {
 }
 
 function showScreen(name) {
-  if (name !== "splash" && splashBootTimer) {
-    window.clearTimeout(splashBootTimer);
-    splashBootTimer = null;
-  }
   const screen = screens[name] || screens.home;
   const screenList = Object.values(screens).filter((item) => item && item.classList);
   screenList.forEach((item) => item.classList.remove("active"));
@@ -1429,7 +1431,19 @@ function showScreen(name) {
   syncNav(name);
   setLiveStatus(`${name} geopend`);
 
-  if (name === "camera") startVision();
+  if (name === "home" || name === "profile") updateHome();
+  if (name === "camera") {
+    loadWorkout();
+    if (state.todayChecks === exercises.length) {
+      state.successKind = "workout";
+      showScreen("success");
+      return;
+    }
+    updateCamera();
+    startVision();
+  } else if (vision.traceTimer) {
+    stopVision();
+  }
   if (name === "profile") syncUserUI();
   if (name === "profile") syncProfileBackendCard();
   if (name === "billing") checkStripeHealth({ silent: true });
@@ -1438,6 +1452,8 @@ function showScreen(name) {
   if (name === "create") syncCreateScreenUI();
   if (name === "rank") renderLeaderboard();
   if (name === "group") {
+    syncInviteLinkUI();
+    renderMemberList([]);
     syncGroupSyncPill();
     syncCheckinsFromBackend({ silent: true });
   }
@@ -1452,7 +1468,7 @@ function showScreen(name) {
   if (frame) frame.classList.toggle("onboarding", name === "onboard" || name === "splash");
   if (frame) frame.classList.toggle("camera-full", name === "camera");
   if (name === "camera") {
-    state.cameraUiHidden = true;
+    state.cameraUiHidden = false;
     syncCameraUiVisibility();
   } else if (frame) {
     frame.classList.remove("camera-ui-hidden");
@@ -1463,6 +1479,7 @@ function syncCameraUiVisibility() {
   const frame = document.querySelector(".device-frame");
   if (!frame) return;
   frame.classList.toggle("camera-ui-hidden", Boolean(state.cameraUiHidden));
+  document.querySelector("#camera-ui-toggle").setAttribute("aria-expanded", String(!state.cameraUiHidden));
 }
 
 let billingBootstrapTimer = null;
@@ -1624,17 +1641,6 @@ function formatExerciseValue(value) {
     .replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
 }
 
-function exerciseMetaLine(exercise) {
-  return `${formatExerciseValue(exercise.target)} · ${formatExerciseValue(exercise.equipment)}`;
-}
-
-function exerciseRowCopy(exercise, status, index) {
-  const meta = exerciseMetaLine(exercise);
-  if (status === "done") return `Geaccepteerd · ${meta}`;
-  if (status === "active") return `${exercise.short} · ${meta}`;
-  return `${meta} · vrij na oefening ${index}`;
-}
-
 function renderCameraCues(exercise) {
   const list = document.querySelector("#camera-cues");
   if (!list) return;
@@ -1648,104 +1654,107 @@ function renderCameraCues(exercise) {
   );
 }
 
-function renderHomeProgress(count) {
-  const progress = document.querySelector("#home-progress");
-  if (!progress) return;
-  progress.setAttribute("aria-valuenow", String(count));
+function localDay(offset = 0) {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].join("-");
+}
 
-  [...progress.children].forEach((segment, index) => {
-    const label = segment.querySelector("small");
-    segment.className = "";
+let workoutKey = "";
+let workout = {};
 
-    if (index < count) {
-      segment.classList.add("done");
-      if (label) label.textContent = "Klaar";
-      return;
-    }
+function loadWorkout() {
+  const key = JSON.stringify([state.user.id, state.group.id]);
+  const day = localDay();
+  if (key === workoutKey && workout.day === day) return;
+  if (workoutKey) document.querySelectorAll("#feed-list .feed-row:not([data-empty-feed])").forEach((row) => row.remove());
+  const emptyFeed = document.querySelector("#feed-list [data-empty-feed]");
+  if (emptyFeed) emptyFeed.hidden = false;
+  workoutKey = key;
+  const previous = loadModel()?.workouts?.[key];
+  workout = { day, lastCompleted: previous?.lastCompleted };
+  state.streak = [day, localDay(-1)].includes(workout.lastCompleted) ? previous.streak : 0;
+  state.verifiedCount = previous?.verifiedCount || 0;
+  state.todayChecks = previous?.day === day ? previous.checks : 0;
+  state.activeExerciseIndex = Math.min(state.todayChecks, exercises.length - 1);
+  state.form = currentExercise().form;
+  state.trust = currentExercise().trust;
+  state.traceCleanMs = 0;
+  state.tracePercent = 0;
+}
 
-    if (index === count && count < exercises.length) {
-      segment.classList.add("active");
-      if (label) label.textContent = "Nu";
-      return;
-    }
-
-    if (label) label.textContent = "Locked";
-  });
+function saveWorkout() {
+  if (state.todayChecks === exercises.length) workout.lastCompleted = workout.day;
+  const workouts = loadModel()?.workouts || {};
+  workouts[workoutKey] = {
+    ...workout,
+    checks: state.todayChecks,
+    streak: state.streak,
+    verifiedCount: state.verifiedCount,
+  };
+  saveModel({ workouts });
 }
 
 function updateExerciseRows() {
-  document.querySelectorAll(".exercise-row[data-exercise-index]").forEach((row) => {
-    const index = Number(row.dataset.exerciseIndex);
-    const status = row.querySelector("em");
-    const small = row.querySelector("small");
-    const title = row.querySelector("strong");
-    const exercise = exercises[index];
-
-    row.classList.remove("done", "active", "locked");
-    if (title) title.textContent = exercise.title;
-
-    if (index < state.todayChecks) {
-      row.classList.add("done");
-      if (status) status.textContent = "Klaar";
-      if (small) small.textContent = exerciseRowCopy(exercise, "done", index);
-      row.setAttribute("aria-label", `${exercise.title} klaar`);
-      return;
+  const list = document.querySelector("#exercise-list");
+  list.replaceChildren(...exercises.map((exercise, index) => {
+    const done = index < state.todayChecks;
+    const active = index === state.todayChecks;
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "exercise-row " + (done ? "done" : active ? "active" : "locked");
+    row.dataset.exerciseIndex = index;
+    const gear = exercise.equipment === "body weight" ? "Eigen gewicht" : "Dumbbell";
+    row.innerHTML = `
+      <span class="step-badge">${done ? "✓" : String(index + 1).padStart(2, "0")}</span>
+      <span><strong>${exercise.title}</strong><small>10 sec · ${gear}</small></span>
+      <em>${done ? "Klaar" : active ? "Start" : "Straks"}</em>`;
+    if (active) {
+      row.setAttribute("aria-current", "step");
+      row.id = "current-exercise-row";
+      row.querySelector("small").id = "next-exercise-copy";
     }
-
-    if (index === state.activeExerciseIndex && state.todayChecks < exercises.length) {
-      row.classList.add("active");
-      if (status) status.textContent = "Start";
-      if (small) small.textContent = exerciseRowCopy(exercise, "active", index);
-      row.setAttribute("aria-label", `${exercise.title} is nu aan de beurt`);
-      return;
-    }
-
-    row.classList.add("locked");
-    if (status) status.textContent = "Locked";
-    if (small) small.textContent = exerciseRowCopy(exercise, "locked", index);
-    row.setAttribute("aria-label", `${exercise.title} locked`);
-  });
+    row.addEventListener("click", () => handleExerciseClick(index));
+    return row;
+  }));
 }
 
 function updateHome() {
+  loadWorkout();
   const current = currentExercise();
   const left = remainingChecks();
 
-  setText("#hero-check-count", `${state.todayChecks}/4`);
-  setText("#home-rank", "#2");
-  setText("#streak-value", String(state.streak));
+  setText("#hero-check-count", `${state.todayChecks}/${exercises.length}`);
+  setText("#home-rank", currentUserRankLabel());
   setText("#profile-streak", String(state.streak));
-  setText("#profile-left", String(left));
+  setText("#profile-left", left ? `Nog ${left} ${left === 1 ? "oefening" : "oefeningen"} vandaag.` : "Je bent klaar voor vandaag.");
+  setText("#profile-misses", String(leaderboardStatsForMember({ userId: state.user.id }).misses));
+  setText("#profile-inleg-value", state.group.feeLabel);
   setText("#profile-workouts", String(state.verifiedCount));
   setText("#group-user-status", `${state.todayChecks}/4 klaar`);
-  setText("#rank-user-status", `${state.verifiedCount} workouts, 0 misses`);
-  setText("#progress-pill", left === 0 ? "Compleet" : `${left} open`);
-
-  setText(
-    "#mission-copy",
-    left === 0
-      ? "Je workout telt. Je streak is beschermd en de groep ziet je verified check-in."
-      : `Maak oefening ${state.activeExerciseIndex + 1} van 4 af voor 22:00. Commitment fee bij missen: EUR 10.`,
-  );
-  setText("#home-title", left === 0 ? "Workout telt vandaag" : `Nog ${left} check${left === 1 ? "" : "s"} tot je workout telt`);
-  setText("#main-cta-label", left === 0 ? "Bekijk resultaat" : `Start oefening ${state.activeExerciseIndex + 1}`);
-  setText("#next-exercise-label", current.title);
-  setText("#next-exercise-copy", left === 0 ? "Alle oefeningen zijn geaccepteerd" : `${current.short} · ${exerciseMetaLine(current)}`);
-
-  renderHomeProgress(state.todayChecks);
+  setText("#progress-pill", left ? `Nog ${left} te gaan` : "Alles klaar");
+  setText("#today-label", left ? `Vandaag · vóór ${state.group.deadline}` : "Vandaag · voltooid");
+  setText("#home-title", left ? current.title : "Training klaar!");
+  setText("#mission-copy", left ? current.cues[0] + ". Blijf 10 seconden in beeld." : "Alle vier de oefeningen zijn afgerond.");
+  setText("#main-cta-label", left ? `Start oefening ${state.activeExerciseIndex + 1}` : "Bekijk resultaat");
+  const progress = document.querySelector("#home-progress");
+  progress.setAttribute("aria-valuenow", state.todayChecks);
+  progress.style.setProperty("--progress", `${100 * state.todayChecks / exercises.length}%`);
   updateExerciseRows();
 }
 
 function syncGroupUI() {
+  loadWorkout();
   setText("#home-group-title", state.group.name);
   setText("#group-title", state.group.name);
   setText("#invite-preview-title", state.group.name);
-  setText("#group-subtitle", `${state.group.membersCount} leden, daily check-in`);
+  setText("#group-subtitle", `${state.group.membersCount} ${state.group.membersCount === 1 ? "lid" : "leden"} · vóór ${state.group.deadline}`);
   setText("#home-deadline", state.group.deadline);
   setText("#home-fee", state.group.feeLabel);
+  setText("#penalty-home-copy", `Je afspraak is ${state.group.feeLabel} bij minder dan vier oefeningen voor ${state.group.deadline}. Zonder betaalinstellingen wordt niets afgeschreven.`);
   setText(
     "#group-rules-copy",
-    `Deadline ${state.group.deadline}. Wie niet 4/4 haalt betaalt ${state.group.feeLabel} als platform fee. Winnaars krijgen rank en perks, geen cash-out.`,
+    document.querySelector("#penalty-home-copy").textContent,
   );
 
   const groupNameInput = document.querySelector("#group-name-input");
@@ -1985,6 +1994,7 @@ function renderMemberList(checkins = []) {
   );
 
   const remaining = roster.filter((member) => member.checksCompleted < exercises.length).length;
+  document.querySelector("#send-reminder").classList.toggle("hidden", roster.length < 2 || !remaining);
   if (roster.length <= 1) {
     setText("#group-hero-title", remaining ? "Jij bent aan zet" : "Je check is klaar");
     return;
@@ -2240,15 +2250,15 @@ function syncSuccessScreen() {
         : "Je abonnement is gestart. Je groep kan nu miss fees off-session verwerken.";
     }
     if (fee) fee.textContent = "EUR 0";
-    if (streak) streak.textContent = String(state.streak + 1);
+    if (streak) streak.textContent = String(state.streak);
     return;
   }
 
   if (label) label.textContent = "Workout telt";
   if (title) title.textContent = "4/4 checks gehaald";
-  if (copy) copy.textContent = "Je streak is beschermd. De groep ziet dat je workout verified is.";
+  if (copy) copy.textContent = "Je hebt alle oefeningen van vandaag afgerond. Morgen staat er weer een training klaar.";
   if (fee) fee.textContent = "EUR 0";
-  if (streak) streak.textContent = String(state.streak + 1);
+  if (streak) streak.textContent = String(state.streak);
 }
 
 function maybeNotifyBillingCancel() {
@@ -2528,6 +2538,7 @@ async function deleteGroupFromBackend(groupId, { silent = true } = {}) {
 
 function updateCamera() {
   const current = currentExercise();
+  setText("#camera-exercise-name", `${state.activeExerciseIndex + 1}/4 · ${current.title}`);
   setText("#camera-title", current.title);
   setText("#camera-step-label", `Oefening ${state.activeExerciseIndex + 1} van 4`);
   setText("#camera-instruction", current.instruction);
@@ -2553,7 +2564,7 @@ function addFeedItem(title, subtitle, tone = "") {
   if (!feed) return;
 
   const empty = feed.querySelector("[data-empty-feed='true']");
-  if (empty) empty.remove();
+  if (empty) empty.hidden = true;
 
   const row = document.createElement("article");
   row.className = `feed-row ${tone}`.trim();
@@ -2569,6 +2580,7 @@ function addFeedItem(title, subtitle, tone = "") {
 }
 
 function openCamera() {
+  loadWorkout();
   if (state.todayChecks >= exercises.length) {
     state.successKind = "workout";
     showScreen("success");
@@ -2593,7 +2605,7 @@ function handleExerciseClick(index) {
   }
 
   showSheet({
-    label: "Nog locked",
+    label: "Nog niet beschikbaar",
     title: "Rond eerst de vorige check af",
     message: `${exercises[index].title} opent zodra oefening ${state.activeExerciseIndex + 1} is geaccepteerd.`,
     primary: "Start huidige check",
@@ -2828,7 +2840,8 @@ function traceDetectionState() {
   const coverageReady = state.visionMode === "pose" ? vision.poseCoverageScore >= 35 : hasBody;
   const canProgress =
     activeCameraScreen() &&
-    !state.cameraPaused &&
+    !state.cameraPaused && !isSheetOpen() && !vision.requesting && !document.hidden &&
+    (state.visionMode !== "local" || !state.apiBase) &&
     hasPerson &&
     hasBody &&
     coverageReady &&
@@ -2884,12 +2897,25 @@ function updateTraceGateUI() {
     ready ? `${currentExercise().title} geaccepteerd door trace` : currentExercise().lock,
   );
 
+  const local = state.visionMode === "local";
+  const feedback = vision.requesting ? "Sta cameratoegang toe om te starten."
+    : state.cameraPaused ? "Gepauzeerd"
+    : local && state.apiBase ? "Geen live controle. Controleer je camera of ga terug."
+    : local ? "Alleen een timer · geen cameracontrole"
+    : ready ? "Klaar om op te slaan" : canProgress ? currentExercise().cues[0] : "Zorg dat je hele lichaam in beeld is.";
+  const hint = document.querySelector("#camera-feedback");
+  if (hint.textContent !== feedback) hint.textContent = feedback;
+  setText("#camera-record-label", state.cameraPaused ? "Pauze" : vision.requesting ? "Camera" : local ? "Timer" : "Live");
+  document.querySelector("#camera-progress").value = progress;
+  const pause = document.querySelector("#pause-trace");
+  pause.setAttribute("aria-label", state.cameraPaused ? "Hervat oefening" : "Pauzeer oefening");
+  pause.querySelector("path").setAttribute("d", state.cameraPaused ? "M7 4v16l12-8Z" : "M9 6v12M15 6v12");
   const acceptButton = document.querySelector("#simulate-verify");
   if (acceptButton instanceof HTMLButtonElement) {
-    acceptButton.disabled = !ready;
+    acceptButton.disabled = !ready || !canProgress;
     acceptButton.setAttribute("aria-disabled", acceptButton.disabled ? "true" : "false");
     acceptButton.classList.toggle("ready", ready);
-    acceptButton.textContent = ready ? "Accepteer check" : `${leftSeconds}s nodig`;
+    acceptButton.textContent = state.cameraPaused ? "Pauze" : ready ? "Afronden" : `Nog ${leftSeconds} sec`;
   }
 }
 
@@ -3014,7 +3040,7 @@ function drawVisionOverlay(detections = []) {
 
 function drawVisionLoop() {
   const detections = vision.lastDetections.length ? enrichDetections(vision.lastDetections) : localFallbackDetections();
-  drawVisionOverlay(detections);
+  drawVisionOverlay(state.visionMode === "local" ? [] : detections);
   vision.raf = requestAnimationFrame(drawVisionLoop);
 }
 
@@ -3031,10 +3057,12 @@ function captureFrame() {
 }
 
 async function detectFrame() {
-  if (state.cameraPaused) return;
+  if (state.cameraPaused || !vision.stream) return;
+  const session = vision.session;
 
   if (!vision.endpoint) {
     const landmarker = vision.poseLandmarker || (await ensurePoseLandmarker());
+    if (session !== vision.session) return;
     if (!landmarker) {
       state.visionMode = "local";
       vision.lastDetections = localFallbackDetections();
@@ -3046,7 +3074,7 @@ async function detectFrame() {
 
     const video = document.querySelector("#camera-video");
     if (!video || video.readyState < 2) {
-      state.visionMode = "pose";
+      state.visionMode = "local";
       vision.lastDetections = localFallbackDetections();
       updateVisionUI(vision.lastDetections);
       updateTraceGateUI();
@@ -3096,6 +3124,7 @@ async function detectFrame() {
 
     if (!response.ok) throw new Error(`RF-DETR endpoint ${response.status}`);
     const payload = await response.json();
+    if (session !== vision.session) return;
     const detections = normalizeDetections(payload);
     if (payload?.mode === "error" || !detections.length) {
       throw new Error(payload?.message || "RF-DETR returned no detections");
@@ -3104,6 +3133,7 @@ async function detectFrame() {
     vision.lastPoseLandmarks = [];
     state.visionMode = "rfdetr";
   } catch {
+    if (session !== vision.session) return;
     state.visionMode = "local";
     vision.lastDetections = localFallbackDetections();
     vision.lastPoseLandmarks = [];
@@ -3113,7 +3143,26 @@ async function detectFrame() {
   updateTraceGateUI();
 }
 
+function stopVision() {
+  vision.session += 1;
+  clearInterval(vision.timer);
+  clearInterval(vision.traceTimer);
+  cancelAnimationFrame(vision.raf);
+  vision.timer = vision.traceTimer = vision.raf = null;
+  vision.stream?.getTracks().forEach((track) => track.stop());
+  vision.stream = null;
+  const video = document.querySelector("#camera-video");
+  video.srcObject = null;
+  video.classList.remove("is-live");
+  state.visionMode = "local";
+  state.cameraPaused = false;
+  resetTraceGate();
+}
+
 async function startVision() {
+  if (vision.traceTimer) return;
+  const session = ++vision.session;
+  vision.requesting = Boolean(navigator.mediaDevices?.getUserMedia);
   const video = document.querySelector("#camera-video");
   if (!video) return;
 
@@ -3121,18 +3170,6 @@ async function startVision() {
   vision.lastPoseLandmarks = [];
   vision.poseCoverageScore = 0;
   vision.poseMotionScore = 0;
-
-  const tapLayer = document.querySelector("#camera-ui-toggle");
-  const stage = document.querySelector(".camera-stage");
-  const tapTarget = tapLayer || stage || video;
-
-  if (tapTarget instanceof HTMLElement && !tapTarget.dataset.pressureTapBound) {
-    tapTarget.dataset.pressureTapBound = "1";
-    tapTarget.addEventListener("click", () => {
-      state.cameraUiHidden = !state.cameraUiHidden;
-      syncCameraUiVisibility();
-    });
-  }
 
   if (!vision.raf) {
     vision.lastDetections = localFallbackDetections();
@@ -3147,7 +3184,7 @@ async function startVision() {
   startTraceGate();
   void ensurePoseLandmarker();
 
-  if (!vision.stream && navigator.mediaDevices?.getUserMedia) {
+  if (!vision.stream && vision.requesting) {
     try {
       const baseVideoConstraints = {
         width: { ideal: 1280 },
@@ -3156,29 +3193,46 @@ async function startVision() {
 
       // Prefer the selfie camera. Some mobile browsers ignore `ideal: "user"` and still pick the back camera,
       // so try `exact` first, then fall back to `ideal`.
+      let stream;
       try {
-        vision.stream = await navigator.mediaDevices.getUserMedia({
+        stream = await navigator.mediaDevices.getUserMedia({
           video: { ...baseVideoConstraints, facingMode: { exact: "user" } },
           audio: false,
         });
-      } catch {
-        vision.stream = await navigator.mediaDevices.getUserMedia({
+      } catch (error) {
+        if (session !== vision.session) return;
+        if (error.name === "NotAllowedError") throw error;
+        stream = await navigator.mediaDevices.getUserMedia({
           video: { ...baseVideoConstraints, facingMode: { ideal: "user" } },
           audio: false,
         });
       }
-      video.srcObject = vision.stream;
+      if (session !== vision.session) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      vision.stream = stream;
+      video.srcObject = stream;
       video.classList.add("is-live");
       setLiveStatus("Camera preview actief");
     } catch {
+      if (session !== vision.session) return;
       video.classList.remove("is-live");
       state.visionMode = "local";
-      setLiveStatus("Camera toestemming niet beschikbaar. Lokale controle actief.");
+      setLiveStatus("Camera niet beschikbaar.");
+    } finally {
+      if (session === vision.session) vision.requesting = false;
     }
   }
 }
 
 async function acceptCurrentExercise() {
+  if (workout.day !== localDay()) {
+    showScreen("home");
+    setLiveStatus("Een nieuwe trainingsdag is begonnen.");
+    return;
+  }
+  if (!traceDetectionState().canProgress) return;
   if (!traceReady()) {
     const leftSeconds = Math.ceil(Math.max(0, state.traceRequiredMs - state.traceCleanMs) / 1000);
     showSheet({
@@ -3190,27 +3244,26 @@ async function acceptCurrentExercise() {
   }
 
   const current = currentExercise();
-  addFeedItem(`${current.title} geaccepteerd`, `Trust score ${state.trust}%`, "good");
+  addFeedItem(`${current.title} afgerond`, state.visionMode === "local" ? "Lokale timer" : "Cameracheck", "good");
 
   if (state.activeExerciseIndex < exercises.length - 1) {
     state.todayChecks = Math.min(exercises.length, state.todayChecks + 1);
     state.activeExerciseIndex += 1;
+    saveWorkout();
     resetTraceGate();
     state.form = currentExercise().form;
     state.trust = currentExercise().trust;
     updateHome();
     updateCamera();
-    await upsertCheckinToBackend({ silent: true });
-    if (state.apiBase) {
-      await syncCheckinsFromBackend({ silent: true });
-    } else {
-      renderMemberList([]);
-    }
+    showScreen("home");
+    renderMemberList([]);
+    void upsertCheckinToBackend({ silent: true });
     showSheet({
-      label: "Check klaar",
-      title: `${current.title} telt mee`,
+      label: "Oefening klaar",
+      title: `${current.title} afgerond`,
+      secondary: "Terug naar overzicht",
       message: `Oefening ${state.activeExerciseIndex + 1} is nu open. Nog ${remainingChecks()} check${remainingChecks() === 1 ? "" : "s"} tot je workout telt.`,
-      primary: "Volgende check",
+      primary: `Start ${currentExercise().title}`,
       onPrimary: openCamera,
     });
     return;
@@ -3219,16 +3272,18 @@ async function acceptCurrentExercise() {
   state.streak += 1;
   state.verifiedCount += 1;
   state.todayChecks = exercises.length;
+  saveWorkout();
+  stopVision();
   state.traceCleanMs = state.traceRequiredMs;
   state.tracePercent = 100;
   setText("#trace-timer", "DONE");
   setText("#motion-score", "Locked");
   setText("#success-streak", String(state.streak));
-  addFeedItem("Jij hebt 4/4 gehaald", "Workout telt vandaag", "good");
+  addFeedItem("Je hebt 4/4 gehaald", "Training afgerond", "good");
   updateHome();
   updateCamera();
-  await upsertCheckinToBackend({ silent: true });
-  if (state.apiBase) await syncCheckinsFromBackend({ silent: true });
+  renderMemberList([]);
+  void upsertCheckinToBackend({ silent: true });
   state.successKind = "workout";
   showScreen("success");
 }
@@ -3581,19 +3636,24 @@ function leaderboardStatsForMember(member) {
   return { userId, displayName, workouts, misses, points };
 }
 
+function rankedMembers() {
+  return buildRoster([]).map(leaderboardStatsForMember)
+    .filter((member) => member.userId)
+    .sort((first, second) => second.points - first.points || second.workouts - first.workouts ||
+      first.displayName.localeCompare(second.displayName));
+}
+
+function currentUserRankLabel() {
+  const ranking = rankedMembers();
+  const index = ranking.findIndex((member) => member.userId === state.user.id);
+  return index < 0 || ranking.length < 2 ? "—" : `#${index + 1}`;
+}
+
 function renderLeaderboard() {
   const list = document.querySelector("#leaderboard-list");
   if (!list) return;
   list.innerHTML = "";
-
-  const members = currentGroupMembers();
-  const roster = members.length ? members : buildRoster([]);
-
-  const stats = roster
-    .map(leaderboardStatsForMember)
-    .filter((item) => item.userId)
-    .sort((a, b) => b.points - a.points || b.workouts - a.workouts || a.displayName.localeCompare(b.displayName));
-
+  const stats = rankedMembers();
   if (!stats.length) {
     const empty = document.createElement("li");
     empty.className = "weak-row";
@@ -3605,8 +3665,8 @@ function renderLeaderboard() {
   stats.forEach((item, index) => {
     const row = document.createElement("li");
     if (item.userId === state.user.id) row.classList.add("current-user");
-    if (index === stats.length - 1) row.classList.add("weak-row");
-    const subtitle = `${item.workouts} workouts, ${item.misses} misses`;
+    if (stats.length > 1 && index === stats.length - 1) row.classList.add("weak-row");
+    const subtitle = `${item.workouts} ${item.workouts === 1 ? "training" : "trainingen"} · ${item.misses} gemist`;
     row.innerHTML = `
       <span class="rank-pill">${index + 1}</span>
       <div>
@@ -4003,7 +4063,8 @@ function syncGroupBackendButtonState() {
     "aria-label",
     hasApi ? "Sync groep en leden naar backend" : "Sync naar backend (zet eerst een API base in onboarding)",
   );
-  if (!hasApi) setGroupBackendStatus("Zet een API base in onboarding om te syncen.");
+  button.classList.toggle("hidden", !hasApi);
+  if (!hasApi) setGroupBackendStatus("Je gegevens staan op dit apparaat.");
 }
 
 async function pushCurrentGroupToBackend({ silent = false } = {}) {
@@ -4445,8 +4506,6 @@ function updateInvitePreview() {
 }
 
 document.querySelector("#open-camera").addEventListener("click", openCamera);
-document.querySelector("#open-camera-secondary").addEventListener("click", openCamera);
-document.querySelector("#current-exercise-row").addEventListener("click", openCamera);
 document.querySelector("#nav-verify").addEventListener("click", openCamera);
 document.querySelector("#camera-ui-toggle")?.addEventListener("click", () => {
   state.cameraUiHidden = !state.cameraUiHidden;
@@ -4469,7 +4528,7 @@ document.querySelector("#home-penalty-action").addEventListener("click", () => {
   showSheet({
     label: "Regels",
     title: "Mis je, dan ziet de groep het",
-    message: "Bij minder dan 4 live checks voor 22:00 geldt EUR 10 platform fee. Geen pot, wallet of cash-out in de beta.",
+    message: document.querySelector("#penalty-home-copy").textContent,
     primary: "Open betaalmodel",
     onPrimary: () => showScreen("billing"),
   });
@@ -4504,30 +4563,16 @@ document.querySelector("#notifications-button").addEventListener("click", () => 
   });
 });
 
-document.querySelector("#invite-button").addEventListener("click", async () => {
-  const invite = buildJoinInviteLink({ groupId: state.group.id, apiBase: state.apiBase });
-  try {
-    await navigator.clipboard?.writeText(invite);
-  } catch {
-    // Clipboard is optional in some preview contexts.
-  }
-  showSheet({
-    label: "Invite",
-    title: "Invite link gekopieerd",
-    message: `Group code: ${state.group.id}\n\n${invite}`,
-  });
-});
+document.querySelector("#invite-button").addEventListener("click", copyCurrentInviteLink);
+document.querySelector("#invite-team").addEventListener("click", copyCurrentInviteLink);
 
-document.querySelector("#send-reminder").addEventListener("click", () => {
-  const roster = currentGroupMembers().filter((member) => member.userId !== state.user.id);
-  const targetLabel = roster.length ? `${roster.length} teamlid${roster.length === 1 ? "" : "en"}` : "Nog geen teamleden";
-  addFeedItem("Reminder klaargezet", roster.length ? `${targetLabel} krijgen een push` : "Nodig eerst teamleden uit", "");
+document.querySelector("#send-reminder").addEventListener("click", async () => {
+  const message = `Train je vandaag mee met ${state.group.name}? Rond je vier oefeningen af voor ${state.group.deadline}.`;
+  const copied = await copyToClipboard(message);
   showSheet({
-    label: "Reminder",
-    title: roster.length ? "Groep krijgt een push" : "Nog niemand om te herinneren",
-    message: roster.length
-      ? "Iedereen die nog niet klaar is krijgt: 'Je hebt nog checks open. Breek de chain niet.'"
-      : "Deel eerst je invite link. Daarna kun je reminders naar openstaande leden sturen.",
+    label: "Herinnering",
+    title: copied ? "Tekst gekopieerd" : "Kopieer dit bericht",
+    message: copied ? "Plak de herinnering in je groepschat om hem te versturen." : message,
   });
 });
 
@@ -4536,14 +4581,7 @@ document.querySelector("#sync-group-backend")?.addEventListener("click", () => {
 });
 
 document.querySelector("#edit-rules").addEventListener("click", () => {
-  showSheet({
-    label: "Regels",
-    title: "Daily check-in, 4 oefeningen",
-    message:
-      "Deadline 22:00. Platform fee EUR 10 bij minder dan 4/4. Winnaars krijgen rank en perks, geen cashprijs.",
-    primary: "Open betaalmodel",
-    onPrimary: () => showScreen("billing"),
-  });
+  document.querySelector("#group-edit-current").click();
 });
 
 document.querySelector("#rank-info").addEventListener("click", () => {
@@ -4555,18 +4593,7 @@ document.querySelector("#rank-info").addEventListener("click", () => {
 });
 
 document.querySelector("#settings-button").addEventListener("click", () => {
-  showSheet({
-    label: "Instellingen",
-    title: "Beheer je setup",
-    message: "Wijzig je naam, groep, backend API en betaalmodel. Je kunt altijd terug naar de lokale basissetup.",
-    primary: "Wijzig setup",
-    secondary: "Reset lokaal",
-    onPrimary: () => enterOnboarding({ mode: "edit", returnTo: "profile" }),
-    onSecondary: () => {
-      resetToLocalSetup();
-      showScreen("home");
-    },
-  });
+  enterOnboarding({ mode: "edit", returnTo: "profile" });
 });
 
 document.querySelector("#payment-button").addEventListener("click", () => {
@@ -4904,13 +4931,7 @@ document.querySelector("#create-new-toggle")?.addEventListener("change", () => {
 
 document.querySelector("#pause-trace").addEventListener("click", () => {
   state.cameraPaused = !state.cameraPaused;
-  setText("#camera-record-label", state.cameraPaused ? "Gepauzeerd" : "Live check");
   updateTraceGateUI();
-  showSheet({
-    label: state.cameraPaused ? "Pauze" : "Live",
-    title: state.cameraPaused ? "Check staat gepauzeerd" : "Check is weer live",
-    message: state.cameraPaused ? "De workout telt pas wanneer de live check weer actief is." : "De camera controle loopt weer door.",
-  });
 });
 
 document.querySelector("#sheet-primary").addEventListener("click", () => {
@@ -5180,8 +5201,18 @@ document.querySelector("#onboard-supabase-login")?.addEventListener("click", asy
 
 document.querySelector("#skip-onboarding")?.addEventListener("click", () => {
   if (state.onboardingMode === "edit") {
-    resetToLocalSetup();
-    showScreen("home");
+    showSheet({
+      label: "Instellingen",
+      title: "Lokale instellingen wissen?",
+      message: "Je profiel en groepsinstellingen op dit apparaat worden teruggezet.",
+      primary: "Annuleren",
+      secondary: "Instellingen wissen",
+      onSecondary: () => {
+        clearOnboardingDraft();
+        resetToLocalSetup();
+        enterOnboarding();
+      },
+    });
     return;
   }
 
@@ -5209,6 +5240,10 @@ document.querySelectorAll('input[name="onboardGroupMode"]').forEach((node) => {
   node.addEventListener("change", scheduleOnboardingDraftSave);
 });
 
+document.querySelector("#onboard-connections").addEventListener("invalid", (event) => {
+  event.currentTarget.open = true;
+}, true);
+
 document.querySelector("#onboard-form")?.addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.target;
@@ -5226,27 +5261,12 @@ document.querySelector("#onboard-form")?.addEventListener("submit", async (event
   let apiBase = normalizeApiBase(document.querySelector("#onboard-api-base")?.value || "");
   const supabaseUrl = normalizeSupabaseUrl(document.querySelector("#onboard-supabase-url")?.value || "");
   const supabaseAnonKey = normalizeSupabaseAnonKey(document.querySelector("#onboard-supabase-anon")?.value || "");
-  const hydrated = hydrateOnboardingFromInviteText(groupCode);
+  const hydrated = mode === "join" ? hydrateOnboardingFromInviteText(groupCode) : null;
   if (hydrated?.join) groupCode = hydrated.join;
   apiBase = normalizeApiBase(document.querySelector("#onboard-api-base")?.value || "");
   const invitePayload = hydrated?.groupPayload || state.inviteGroupPayload;
 
-  if ((apiBase || supabaseUrl) && !email) {
-    showSheet({
-      label: "Profiel",
-      title: "Email ontbreekt (aanrader)",
-      message:
-        "Met backend of Supabase kun je zonder email nog steeds groups syncen, maar billing/Stripe re-hydrate en Supabase magic link login werken beter met email. Je kunt ook later in Profiel aanpassen.",
-      primary: "Toch doorgaan",
-      secondary: "Email invullen",
-      onSecondary: () => {
-        const field = document.querySelector("#onboard-email");
-        if (field instanceof HTMLElement) field.focus();
-      },
-    });
-    return;
-  }
-
+  if (form.getAttribute("aria-busy") === "true") return;
   setOnboardingSubmitBusy(true);
   try {
     state.user = {
@@ -5460,12 +5480,13 @@ document.querySelectorAll("[data-screen-target]").forEach((button) => {
   button.addEventListener("click", () => showScreen(button.dataset.screenTarget));
 });
 
-document.querySelectorAll(".exercise-row[data-exercise-index]").forEach((row) => {
-  row.addEventListener("click", () => handleExerciseClick(Number(row.dataset.exerciseIndex)));
-});
 
 window.addEventListener("hashchange", () => {
   const { screen } = parseHashRoute();
+  if (screen === "onboard") {
+    enterOnboarding({ mode: state.onboardingComplete ? "edit" : "setup" });
+    return;
+  }
   if (screens[screen]) {
     handleCheckoutReturnFromHash();
     showScreen(screen);
@@ -5504,11 +5525,14 @@ bootstrapBackendSync();
 
 const stored = loadModel();
 const { screen: initialScreen } = parseHashRoute();
-let splashBootTimer = null;
-function bootFromSplash() {
+function bootApp() {
   const shouldOnboard = Boolean(invite?.join) || !stored?.onboardingComplete || !stored?.user?.name;
   if (shouldOnboard) {
     enterOnboarding({ mode: "setup", returnTo: "home" });
+    return;
+  }
+  if (initialScreen === "onboard") {
+    enterOnboarding({ mode: "edit", returnTo: "profile" });
     return;
   }
   if (screens[initialScreen]) {
@@ -5519,8 +5543,14 @@ function bootFromSplash() {
   showScreen("home");
 }
 
-showScreen("splash");
-const { screen: bootScreen } = parseHashRoute();
-// Fast-path for test + deep link routes: go straight to onboarding if explicitly requested.
-const bootDelay = bootScreen === "onboard" ? 0 : 900;
-splashBootTimer = window.setTimeout(bootFromSplash, bootDelay);
+bootApp();
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    if (activeCameraScreen()) showScreen("home");
+  } else if (workout.day !== localDay()) {
+    updateHome();
+    updateCamera();
+    renderMemberList([]);
+  }
+});

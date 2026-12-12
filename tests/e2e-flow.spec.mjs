@@ -41,7 +41,7 @@ test("e2e exploratory: onboard -> home -> group -> invite -> camera -> success -
   await page.evaluate(() => document.querySelector("#invite-button")?.click());
   await expect(page.locator("#action-sheet")).toHaveAttribute("aria-hidden", "false");
   await expect(page.locator("#sheet-title")).toBeVisible();
-  await expect(page.locator("#sheet-message")).toContainText("Group code:");
+  await expect(page.locator("#sheet-message")).toContainText(/Groepscode:|\?join=/);
 
   // Close sheet using the explicit close button (keyboard/screen-reader safe)
   await expect(page.locator("#sheet-secondary")).toBeVisible();

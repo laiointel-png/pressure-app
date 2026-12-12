@@ -122,15 +122,13 @@ test("camera local fallback shows trace UI and accept disabled until ready", asy
   await page.locator("#onboard-group-mode-create").check();
   await page.locator("#onboard-group-name").fill("Smoke Team");
   await page.locator("#onboard-submit").click();
-  await expect(page.locator("#next-exercise-copy")).toContainText("Pectorals");
-  await expect(page.locator("#next-exercise-copy")).toContainText("Body Weight");
-  await page.evaluate(() => {
-    window.location.hash = "#camera";
-  });
+  await expect(page.locator("#hero-check-count")).toHaveText("0/4");
+  await expect(page.locator("#next-exercise-copy")).toContainText("Dumbbell");
+  await page.locator("#open-camera").click();
   await expect(page.locator("#screen-camera")).toHaveClass(/active/);
-  await expect(page.locator("#camera-target")).toHaveText("Pectorals");
-  await expect(page.locator("#camera-equipment")).toHaveText("Body Weight");
-  await expect(page.locator("#camera-source")).toHaveText("Trace pack 0258");
+  await expect(page.locator("#camera-target")).toHaveText("Quads");
+  await expect(page.locator("#camera-equipment")).toHaveText("Dumbbell");
+  await expect(page.locator("#camera-source")).toHaveText("Trace pack 1760");
   await expect(page.locator("#camera-cues li")).toHaveCount(3);
 
   const accept = page.locator("#simulate-verify");
@@ -181,6 +179,31 @@ test("camera requests front camera + stage is full-screen with UI toggle", async
 
   const coach = page.locator(".camera-coach");
   await expect(coach).toBeHidden();
+  await expect(page.locator(".bottom-nav")).toBeHidden();
+  await expect(page.locator("#back-home")).toBeVisible();
+  await page.locator("#camera-ui-toggle").click();
+  await expect(page.locator(".camera-actions")).toBeHidden();
+  await page.locator("#camera-ui-toggle").click();
+  await page.locator("#pause-trace").click();
+  await expect(page.locator("#simulate-verify")).toHaveText("Pauze");
+  await page.locator("#back-home").click();
+  await expect(page.locator("#screen-home")).toBeVisible();
+});
+
+test("onboarding supports keyboard selection and reveals invalid connection fields", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect(page.locator("#onboard-api-base")).toBeHidden();
+  await page.locator("#onboard-group-mode-create").press("ArrowRight");
+  await expect(page.locator("#onboard-group-code")).toBeVisible();
+  await expect(page.locator("#onboard-group-name")).toBeHidden();
+  await page.keyboard.press("ArrowLeft");
+  await page.locator("#onboard-name").fill("Nina");
+  await page.locator("#onboard-group-name").fill("Team Noord");
+  await page.locator("#onboard-connections summary").click();
+  await page.locator("#onboard-api-base").fill("geen-url");
+  await page.locator("#onboard-connections summary").click();
+  await page.locator("#onboard-submit").click();
+  await expect(page.locator("#onboard-api-base")).toBeFocused();
 });
 
 test("billing page loads and stripe health pill exists", async ({ page }) => {

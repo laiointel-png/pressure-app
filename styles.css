@@ -3,7 +3,7 @@
   --black: #030305;
   --ink: #ffffff;
   --text: #f5f5f7;
-  --muted: #8e8e93;
+  --muted: #b0b0ba;
   --soft: #08080c;
   --paper: rgba(20, 20, 30, 0.65);
   --line: rgba(255, 255, 255, 0.06);
@@ -98,8 +98,8 @@ svg {
   position: relative;
   width: min(100%, 430px);
   max-width: 100vw;
-  height: min(932px, calc(100svh - 48px));
-  min-height: 740px;
+  height: min(932px, calc(100dvh - 48px));
+  min-height: 0;
   overflow: hidden;
   border: 1.5px solid rgba(255, 255, 255, 0.08);
   border-radius: 40px;
@@ -110,21 +110,6 @@ svg {
   backdrop-filter: blur(10px);
 }
 
-.status-bar {
-  position: absolute;
-  z-index: 80;
-  inset: 0 0 auto;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  height: 44px;
-  padding: 12px 22px 0;
-  color: var(--text);
-  opacity: 0.6;
-  font-size: 12px;
-  font-weight: 800;
-  pointer-events: none;
-}
 
 .screen {
   position: absolute;
@@ -142,6 +127,10 @@ svg {
   pointer-events: none;
 }
 
+.screen:focus {
+  outline: none;
+}
+
 .screen.fullscreen {
   inset: 0;
   padding-bottom: 24px;
@@ -151,9 +140,6 @@ svg {
   display: none;
 }
 
-.device-frame.onboarding .status-bar {
-  opacity: 0.2;
-}
 
 .screen::-webkit-scrollbar {
   width: 4px;
@@ -276,7 +262,7 @@ svg {
   grid-template-columns: 46px minmax(0, 1fr) 46px;
   align-items: center;
   gap: 12px;
-  padding: 56px 0 16px;
+  padding: 18px 0 8px;
 }
 
 .app-header > div {
@@ -340,45 +326,120 @@ svg {
   text-shadow: 0 0 10px rgba(255, 42, 109, 0.25);
 }
 
-.onboard-form {
+#screen-onboard {
+  padding: 0;
+  background: #101013;
+}
+
+.onboard-hero {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 22px;
+  background:
+    linear-gradient(90deg, #090a0d 0%, #090a0dc7 36%, transparent 82%),
+    linear-gradient(0deg, #101013, transparent 40%),
+    url("./assets/trace-athlete-lunge.jpg") right 33% / 61% auto no-repeat;
+}
+
+.brand-lockup {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font: 700 16px var(--font-display);
+  letter-spacing: 0.1em;
+}
+
+.brand-lockup > svg {
+  width: 31px;
+  height: 24px;
+  fill: var(--orange);
+  stroke: none;
+}
+
+.onboard-hero h1 {
+  margin: 0;
+  font: 700 clamp(30px, 8.6vw, 37px)/1.04 var(--font-display);
+  letter-spacing: -0.05em;
+}
+
+.onboard-hero h1 span,
+.workout-hero .section-label {
+  color: #ff805e;
+}
+
+.onboard-hero p {
+  margin: 10px 0 0;
+  max-width: 21ch;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.onboard-form,
+#onboard-create-fields,
+#onboard-join-fields,
+.connection-fields {
   display: grid;
-  gap: 14px;
-  padding: 18px 18px 20px;
+  gap: 15px;
+}
+
+.onboard-form {
+  padding: 4px 22px max(16px, env(safe-area-inset-bottom));
+}
+
+.onboard-form h2,
+.workout-list h2 {
+  margin: 0;
+  font: 700 22px/1.2 var(--font-display);
+  letter-spacing: -0.03em;
 }
 
 .onboard-form label {
   display: grid;
-  gap: 8px;
-  font-weight: 700;
-  color: var(--text);
-}
-
-.onboard-form input,
-.onboard-form select {
-  width: 100%;
-  min-height: 48px;
-  padding: 0 14px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text);
+  gap: 7px;
+  min-width: 0;
   font-size: 14px;
   font-weight: 600;
-  transition: all 0.2s ease;
 }
 
-.onboard-form input:focus,
-.onboard-form select:focus {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: var(--orange);
-  outline: none;
-  box-shadow: 0 0 0 3px rgba(255, 94, 58, 0.15);
+.onboard-form small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
 }
 
-.onboard-row {
+.profile-connections input,
+.onboard-form input:not([type="radio"]),
+.onboard-form select {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1px solid #44444e;
+  border-radius: 12px;
+  background-color: #1d1d23;
+  color: var(--ink);
+  font: 400 16px var(--font-sans);
+}
+
+.onboard-form input::placeholder {
+  opacity: 1;
+}
+
+.onboard-form :is(input, select, summary):focus-visible {
+  outline: 2px solid #ff805e;
+  outline-offset: 3px;
+}
+
+.onboard-row,
+.identity-fields,
+.onboard-choice {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+  align-items: end;
 }
 
 .onboard-row.tight {
@@ -386,61 +447,92 @@ svg {
   align-items: center;
 }
 
+.onboard-row label:has(#onboard-miss-fee) {
+  grid-column: 1 / -1;
+}
+
 .onboard-choice {
-  display: grid;
-  gap: 10px;
-  padding: 12px 12px 10px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.02);
+  min-width: 0;
+  margin: 1px 0;
+  padding: 4px;
+  gap: 4px;
+  background: #08080b;
+  border: 1px solid #303036;
+  border-radius: 14px;
 }
 
-.onboard-choice legend {
-  padding: 0 6px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.choice-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 10px;
+.onboard-form .choice-row {
+  display: flex;
+  justify-content: center;
   align-items: center;
-  padding: 10px 12px;
-  border-radius: 16px;
-  border: 1px solid transparent;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.choice-row:hover {
-  background: rgba(255, 255, 255, 0.02);
-}
-
-.choice-row strong {
-  display: block;
-  font-size: 13px;
-  font-weight: 800;
-}
-
-.choice-row small {
-  display: block;
-  margin-top: 2px;
+  min-height: 44px;
+  border-radius: 10px;
   color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
+  cursor: pointer;
 }
 
 .choice-row input[type="radio"] {
-  width: 18px;
-  height: 18px;
+  margin: 0;
+  width: 16px;
+  height: 16px;
   accent-color: var(--orange);
 }
 
-.choice-row:has(input:checked) {
-  background: rgba(255, 94, 58, 0.1);
-  border-color: rgba(255, 94, 58, 0.25);
+.choice-row:has(:checked) {
+  background: #343439;
+  color: white;
+}
+
+#storage-note {
+  text-align: center;
+  font-size: 13px;
+  margin: 0;
+}
+
+#profile-open-onboarding,
+.profile-connections {
+  margin-top: 16px;
+  flex: none;
+}
+
+.connections {
+  border-block: 1px solid var(--line-strong);
+}
+
+.connections summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 14px;
+  color: #c4c4cf;
+}
+
+.connections summary::-webkit-details-marker {
+  display: none;
+}
+
+.connections summary::after {
+  content: "+";
+  font-size: 21px;
+}
+
+.connections[open] summary::after {
+  content: "−";
+}
+
+.connection-fields {
+  padding: 8px 0 18px;
+}
+
+.submit-status:empty {
+  display: none;
+}
+
+#skip-onboarding {
+  color: #d3d3de;
+  margin-top: -10px;
 }
 
 .field-hint {
@@ -526,28 +618,104 @@ svg {
   line-height: 1.42;
 }
 
-.hero-score {
+.workout-hero {
+  flex: none;
   display: grid;
-  min-height: 86px;
-  align-content: center;
-  padding: 14px;
-  border-radius: 18px;
-  background: rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 22px 10px;
+  padding: 22px 18px 18px;
+  margin-top: 12px;
+  background:
+    linear-gradient(90deg, #18161afc 0%, #18161adc 42%, #12111570),
+    url("./assets/trace-athlete-squat.jpg") center 46% / cover;
+  border-radius: 22px;
+  border: 1px solid var(--line-strong);
 }
 
-.hero-score strong {
-  display: block;
-  font-size: 35px;
-  font-weight: 900;
-  line-height: 0.95;
+.workout-hero h1 {
+  margin: 10px 0 6px;
+  font: 700 30px/1.05 var(--font-display);
+  letter-spacing: -0.04em;
 }
 
-.hero-score span {
-  margin-top: 4px;
-  font-size: 12px;
-  font-weight: 850;
-  text-transform: uppercase;
+.workout-hero p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+#home-progress {
+  display: grid;
+  place-items: center;
+  width: clamp(62px, 19vw, 82px);
+  aspect-ratio: 1;
+  background: conic-gradient(var(--orange) var(--progress, 0%), #ffffff45 0);
+  border-radius: 50%;
+}
+
+#hero-check-count {
+  display: grid;
+  place-items: center;
+  width: 86%;
+  aspect-ratio: 1;
+  background: #19171a;
+  border-radius: inherit;
+  font: 700 23px var(--font-display);
+}
+
+.workout-hero button {
+  grid-column: 1 / -1;
+}
+
+.workout-list {
+  flex: none;
+  margin: 24px 0 4px;
+}
+
+#progress-pill {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+#screen-home .exercise-list {
+  gap: 7px;
+}
+
+#screen-home .exercise-row {
+  min-height: 66px;
+  padding: 10px;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  gap: 10px;
+  border-radius: 15px;
+  opacity: 1;
+}
+
+#screen-home .exercise-row.active em,
+#screen-home .exercise-row.done em {
+  color: #110d0b;
+}
+
+#screen-home .exercise-row small {
+  color: #c6c6d0;
+  font-weight: 400;
+}
+
+#screen-home .status-strip strong {
+  font-size: 17px;
+}
+
+#screen-home .quick-actions {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+#screen-home .quick-action {
+  min-height: 80px;
+  padding: 10px;
+}
+
+.quick-action small {
+  overflow-wrap: anywhere;
 }
 
 .primary-button,
@@ -568,12 +736,10 @@ svg {
 }
 
 .primary-button {
-  background: linear-gradient(135deg, var(--orange) 0%, var(--orange-dark) 100%);
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 
-    0 4px 16px rgba(255, 94, 58, 0.25),
-    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  background: #ff704b;
+  color: #160f0c;
+  border-radius: 14px;
+  font-weight: 700;
 }
 
 .primary-button:hover:not(:disabled) {
@@ -695,8 +861,7 @@ svg {
 }
 
 .status-strip span,
-.trace-metrics span,
-.hero-score span {
+.trace-metrics span {
   display: block;
   color: currentColor;
   opacity: 0.72;
@@ -1525,43 +1690,30 @@ svg {
   z-index: 2;
 }
 
-.device-frame.camera-full .camera-stage > *:not(.camera-video):not(.vision-overlay):not(.camera-tap-layer) {
-  display: none !important;
+.camera-full .bottom-nav,
+.camera-full .camera-coach,
+.camera-full .vision-panel,
+.camera-full .trace-panel,
+.camera-ui-hidden .camera-actions,
+.camera-ui-hidden .camera-top {
+  display: none;
 }
 
-.device-frame.camera-full.camera-ui-hidden .camera-actions {
-  display: none !important;
+.camera-full #screen-camera {
+  inset: 0;
+  padding: 0;
 }
 
-.device-frame.camera-full:not(.camera-ui-hidden) .camera-actions {
-  display: flex !important;
-  position: absolute;
-  inset-inline: 18px;
-  bottom: 18px;
-  z-index: 5;
-}
-
-.device-frame.camera-full:not(.camera-ui-hidden) .camera-top {
-  display: grid !important;
-}
-
-.device-frame.camera-full.camera-ui-hidden .camera-top {
-  display: none !important;
-}
-
-.device-frame.camera-full .camera-stage {
+.camera-full .camera-stage {
   margin: 0;
   padding: 0;
 }
 
-.device-frame.camera-full .screen#screen-camera {
-  padding: 0;
-}
-
-.camera-top {
+.camera-full .camera-top {
   grid-template-columns: 46px minmax(0, 1fr) 46px;
-  padding-top: 56px;
+  padding: max(16px, env(safe-area-inset-top)) 14px 28px;
   color: #fff;
+  background: linear-gradient(#050507cc, transparent);
 }
 
 .camera-top .icon-button {
@@ -1834,15 +1986,59 @@ svg {
 }
 
 .camera-actions {
+  position: absolute;
+  bottom: 0;
+  inset-inline: 0;
+  z-index: 4;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 10px;
-  flex: 0 0 auto;
-  margin: 0 -18px;
-  padding: 14px 18px 18px;
-  background: rgba(20, 20, 30, 0.85);
-  backdrop-filter: blur(12px);
-  border-top: 1px solid var(--line);
+  grid-template-columns: 1.4fr 1fr;
+  gap: 14px 10px;
+  padding: 20px 16px max(20px, env(safe-area-inset-bottom));
+  background: #101014ed;
+  border-top: 1px solid var(--line-strong);
+}
+
+.camera-actions button {
+  padding: 0 10px;
+  border-radius: 14px;
+}
+
+.camera-actions .primary-button:disabled {
+  opacity: 1;
+  background: #35353c;
+  color: #ededf4;
+}
+
+.camera-actions .primary-button.ready {
+  color: #091914;
+  background: var(--green);
+}
+
+.camera-caption {
+  display: grid;
+  gap: 6px;
+  grid-column: 1 / -1;
+}
+
+.camera-caption strong {
+  font: 700 20px var(--font-display);
+}
+
+.camera-caption span {
+  color: #cdccd5;
+  font-size: 14px;
+}
+
+.camera-caption progress {
+  width: 100%;
+  accent-color: var(--orange);
+  height: 10px;
+}
+
+.sheet-panel {
+  max-height: 100%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
 }
 
 .leaderboard-list {
@@ -1966,9 +2162,25 @@ svg {
 }
 
 .bottom-nav .primary-nav {
-  background: linear-gradient(135deg, var(--orange) 0%, var(--orange-dark) 100%);
-  color: #fff;
-  box-shadow: 0 4px 12px rgba(255, 94, 58, 0.25);
+  background: #ff704b;
+  color: #160f0c;
+}
+
+.feed-row[hidden] {
+  display: none;
+}
+
+@media (max-width: 374px) {
+  .bottom-nav {
+    inset-inline: 5px;
+    width: calc(100% - 10px);
+    padding: 5px;
+    gap: 1px;
+  }
+
+  .bottom-nav button {
+    padding: 0;
+  }
 }
 
 .action-sheet {
@@ -2034,7 +2246,7 @@ svg {
   .device-frame {
     width: 100vw;
     max-width: 100vw;
-    height: 100svh;
+    height: 100dvh;
     min-height: 0;
     border: 0;
     border-radius: 0;
@@ -2240,23 +2452,64 @@ svg {
   }
 }
 
-/* ─── Onboarding hero special styling ─── */
+@media (min-width: 820px) {
+  .device-frame:has(#screen-onboard.active) {
+    width: min(100%, 1010px);
+    height: min(730px, calc(100dvh - 48px));
+    border-radius: 28px;
+  }
 
-.onboard-hero {
-  background:
-    radial-gradient(circle at 100% 0%, rgba(255, 42, 109, 0.45), transparent 55%),
-    linear-gradient(135deg, #1a0810 0%, #0c0c14 100%);
-  border-color: rgba(255, 42, 109, 0.2);
+  #screen-onboard.active {
+    display: grid;
+    grid-template-columns: 46% minmax(0, 1fr);
+    overflow: hidden;
+  }
+
+  .onboard-hero {
+    padding: clamp(26px, 3.2vw, 46px);
+    background:
+      linear-gradient(0deg, #09090dfc 0%, #09090d99 29%, transparent 62%, #09090d80 100%),
+      url("./assets/trace-athlete-lunge.jpg") center 35% / cover;
+  }
+
+  .onboard-hero h1 {
+    font-size: clamp(37px, 4vw, 54px);
+  }
+
+  .onboard-hero p {
+    max-width: 30ch;
+    font-size: 18px;
+  }
+
+  .onboard-form {
+    min-height: 0;
+    overflow-y: auto;
+    align-content: safe center;
+    padding: 32px clamp(28px, 4vw, 64px);
+    gap: 18px;
+  }
+
+  .onboard-form h2 {
+    font-size: 30px;
+    margin-bottom: 6px;
+  }
 }
 
-.onboard-hero h1 {
-  color: var(--ink);
-  font-size: 30px;
-}
+@media (max-width: 359px), (max-height: 490px) {
+  .onboard-hero {
+    gap: 14px;
+    padding: 16px;
+  }
 
-.onboard-hero .section-label {
-  color: rgba(255, 94, 58, 0.9);
-  text-shadow: 0 0 12px rgba(255, 94, 58, 0.35);
+  .onboard-form {
+    padding-inline: 16px;
+    gap: 12px;
+  }
+
+  .onboard-form .choice-row {
+    font-size: 13px;
+    gap: 5px;
+  }
 }
 
 /* ─── Highlight create-new-toggle checkbox row ─── */
@@ -2299,9 +2552,16 @@ svg {
 
 /* ─── Leaderboard rank-pill colors ─── */
 
+.leaderboard-list li .rank-pill {
+  display: grid;
+  margin: 0;
+  place-items: center;
+  font-size: 15px;
+}
+
 .leaderboard-list li:first-child .rank-pill {
   background: linear-gradient(135deg, #ffd700 0%, #ff8c00 100%);
-  color: #fff;
+  color: #15100c;
   border-color: rgba(255, 215, 0, 0.3);
 }
 
