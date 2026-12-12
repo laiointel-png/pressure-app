@@ -1740,6 +1740,11 @@ svg {
   font-weight: 900;
 }
 
+.record-state.tracking .record-dot {
+  background: var(--green);
+  box-shadow: 0 0 0 5px rgba(0, 230, 118, 0.18);
+}
+
 .record-dot {
   width: 11px;
   height: 11px;

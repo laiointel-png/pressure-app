@@ -64,6 +64,43 @@ test("only complete cycles count, including after signal loss and pause", async 
   }
 });
 
+test("front squat uses hip drop and knee compression even when ankles leave the frame", async ({ page }) => {
+  const result = await page.evaluate(() => {
+    const counter = new RepCounter();
+    let time = 0;
+    function pose(shoulder, hip, knee, ankle, frames = 5) {
+      const points = [];
+      points[11] = { x: 0.39, y: shoulder, visibility: 0.94 };
+      points[23] = { x: 0.4, y: hip, visibility: 0.95 };
+      points[25] = { x: 0.43, y: knee, visibility: 0.48 };
+      if (ankle) points[27] = { x: 0.43, y: ankle, visibility: 0.9 };
+      for (let frame = 0; frame < frames; frame++) {
+        counter.observe("squat", points, 9 / 16, time);
+        time += 85;
+      }
+      return counter.count;
+    }
+    const stand = () => pose(0.36, 0.52, 0.64, 0.73);
+    const counts = [stand()];
+    pose(0.46, 0.62, 0.74, 0.83);
+    counts.push(stand());
+    pose(0.36, 0.52, 0.58);
+    counts.push(stand());
+    pose(0.41, 0.55, 0.65, 0.73);
+    counts.push(stand());
+    pose(0.52, 0.63, 0.68, 0.74);
+    counts.push(stand());
+    pose(0.53, 0.64, 0.69);
+    pose(0.57, 0.7, 1.03, undefined, 10);
+    counts.push(stand());
+    pose(0.53, 0.64, 0.69);
+    pose(0.57, 0.7, 1.03, undefined, 16);
+    counts.push(stand());
+    return counts;
+  });
+  expect(result).toEqual([0, 0, 0, 0, 1, 2, 2]);
+});
+
 test("all four examples work without camera access and respect reduced motion", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 320, height: 568 });
@@ -135,6 +172,7 @@ test("camera counts each exercise, pauses for examples and saves completed steps
     const accept = page.locator("#simulate-verify");
     await setPose(false);
     await expectPhase("bottom");
+    await expect(page.locator("#camera-record-label")).toHaveText("Omlaag");
     if (!index) {
       await page.click("#camera-example");
       await setPose(true);
@@ -147,6 +185,7 @@ test("camera counts each exercise, pauses for examples and saves completed steps
       await expect(accept).toBeDisabled();
       await setPose(true);
       await expectPhase("return");
+      await expect(page.locator("#camera-record-label")).toHaveText("Omhoog");
       await expect.poll(() => page.evaluate(() => performance.now() - vision.counter.started)).toBeGreaterThan(450);
       await setPose(false);
       await expect(page.locator("#rep-count")).toContainText(`${count} / 3`);
@@ -158,6 +197,7 @@ test("camera counts each exercise, pauses for examples and saves completed steps
         await expect(page.locator("#rep-count")).toContainText("1 / 3");
       }
     }
+    await expect(page.locator("#camera-record-label")).toHaveText("Doel gehaald");
     await accept.click();
     if (index < 3) {
       await expect(page.locator("#hero-check-count")).toHaveText(`${index + 1}/4`);

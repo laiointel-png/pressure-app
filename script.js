@@ -1720,7 +1720,8 @@ function updateHome() {
   setText("#progress-pill", left ? `Nog ${left} te gaan` : "Alles klaar");
   setText("#today-label", left ? `Vandaag · vóór ${state.group.deadline}` : "Vandaag · voltooid");
   setText("#home-title", left ? current.title : "Training klaar!");
-  setText("#mission-copy", left ? `${repGoal} herhalingen. Zet je camera opzij en kom helemaal in beeld.` : "Alle vier de oefeningen zijn afgerond.");
+  const setup = current.movement === "squat" ? "Begin rechtop, van voren of opzij." : "Zet je camera opzij en kom helemaal in beeld.";
+  setText("#mission-copy", left ? `${repGoal} herhalingen. ${setup}` : "Alle vier de oefeningen zijn afgerond.");
   document.querySelector("#home-example").hidden = !left;
   setText("#main-cta-label", left ? `Start oefening ${state.activeExerciseIndex + 1}` : "Bekijk resultaat");
   const progress = document.querySelector("#home-progress");
@@ -2706,25 +2707,35 @@ function movementHint() {
   if (vision.error) return vision.error;
   if (vision.requesting) return "Sta cameratoegang toe om te starten.";
   if (!vision.poseLandmarker) return "Bewegingsherkenning laden…";
-  if (!counter.tracked) return "Draai je zij naar de camera. Zorg dat je van hoofd tot voeten in beeld bent.";
-  if (counter.expected === "start") return currentExercise().movement === "pushup"
-    ? "Begin in plank met gestrekte armen." : "Begin rechtop, met gestrekte benen.";
-  if (counter.expected === "return") return "Kom helemaal terug omhoog.";
-  return currentExercise().descend;
+  const exercise = currentExercise();
+  if (!counter.tracked) {
+    if (exercise.movement === "squat") return "Zorg dat je schouders, heupen en knieën in beeld zijn.";
+    if (exercise.movement === "pushup") return "Ga zijwaarts in beeld met je schouders, armen en heupen zichtbaar.";
+    if (exercise.movement === "lunge") return "Zet de camera opzij. Houd beide benen en voeten in beeld.";
+    return "Zet de camera opzij. Houd je schouders, heupen en knieën in beeld.";
+  }
+  if (counter.expected === "start") return exercise.movement === "pushup"
+    ? "Begin in plank met gestrekte armen." : "Sta even rechtop om de teller te starten.";
+  if (counter.expected === "return") return exercise.movement === "pushup"
+    ? "Druk jezelf omhoog tot je armen weer gestrekt zijn." : "Kom weer helemaal rechtop om de herhaling te tellen.";
+  return exercise.descend;
 }
 
 function updateTraceGateUI() {
   const count = vision.counter.count;
   const ready = count >= repGoal;
   const feedback = movementHint();
-  const status = state.cameraPaused ? "Pauze" : vision.error ? "Geen telling"
-    : vision.requesting || !vision.poseLandmarker ? "Camera" : "Live";
+  const counter = vision.counter;
+  const status = state.cameraPaused ? "Pauze" : ready ? "Doel gehaald" : vision.error ? "Geen telling"
+    : vision.requesting || !vision.poseLandmarker ? "Camera" : !counter.tracked ? "Zoekt houding"
+    : counter.expected === "start" ? "Startpositie" : counter.expected === "return" ? "Omhoog" : "Omlaag";
   const label = count > repGoal ? `${count} herhalingen` : `${count} / ${repGoal} herhalingen`;
   const acceptButton = document.querySelector("#simulate-verify");
   const disabled = !ready || !canTrack();
   const uiKey = [feedback, status, count, disabled, state.cameraPaused].join("|");
   if (vision.uiKey === uiKey) return;
   vision.uiKey = uiKey;
+  document.querySelector(".record-state").classList.toggle("tracking", counter.tracked && !state.cameraPaused);
   for (const [selector, value] of [["#camera-feedback", feedback], ["#camera-record-label", status],
     ["#rep-count", label], ["#simulate-verify", state.cameraPaused ? "Pauze" : "Afronden"]]) {
     const element = document.querySelector(selector);

@@ -13,7 +13,8 @@ The mobile app uses a pose-first camera intelligence layer for body tracking, mo
 When the model loads, the app reads full-body landmarks from the front camera and uses them to drive:
 
 - skeleton overlay rendering
-- side-view knee angles for squats, hip angles for Romanian deadlifts, elbow angles for push-ups and knee angles plus stride for lunges
+- squat depth based on the knee angle or a drop in hip height combined with a shorter vertical hip-to-knee distance relative to the standing pose. This supports frontal views and does not require visible ankles.
+- hip angles for Romanian deadlifts, elbow angles for push-ups and knee angles plus stride for lunges
 - start → bend → return tracking with a minimum dwell at both positions, a minimum cycle time and a reset on tracking loss
 - progress towards three repetitions per exercise, followed by explicit confirmation
 
