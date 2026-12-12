@@ -41,4 +41,6 @@ test("live GitHub Pages: splash hides nav + onboarding triggers for first-time u
 
   await expect(onboard).toBeVisible();
   await expect(onboard).toHaveClass(/active/);
+  await expect(page.locator(".screen:visible")).toHaveCount(1);
+  await expect(page.locator("#screen-camera")).toBeHidden();
 });
