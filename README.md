@@ -9,8 +9,8 @@ Live preview: https://laiointel-png.github.io/pressure-app/
 - Basic-Fit-inspired orange/black/white mobile UI
 - Working Today, Group, Check, Rank, Profile, Payment Model, and Create Group screens
 - Onboarding flow with persisted user + group config (localStorage)
-- Pose-first live camera verification with MediaPipe body landmarks and local fallback
-- Optional RF-DETR remote detection adapter for backend-enhanced verification
+- On-device repetition counting with MediaPipe body landmarks and animated exercise examples
+- Optional RF-DETR remote detection adapter for bounding boxes only
 - Payment-safe beta model: subscription + platform miss fee, no cash pot, no wallet, no winner payout
 - Group creation form, payment model choices, setup simulation, and transparent fee ledger
 
@@ -53,10 +53,9 @@ The camera screen now uses a pose-first vision layer:
 
 - Live camera preview through `getUserMedia`
 - MediaPipe Pose Landmarker on the front camera for body landmarks
-- Skeleton overlay and movement scoring
-- Detection chips for person/body/motion context
-- Optional RF-DETR endpoint connection on `http://localhost:8000/api/rfdetr/detect`
-- Local detector fallback when the pose model or backend is unavailable
+- Mirrored skeleton overlay, live counter and original SVG examples with playback controls
+- Three complete repetitions unlock manual completion. Use a side view with the whole body in frame.
+- Without camera access or the pose model, examples still work but no repetitions are awarded.
 
 See `docs/rfdetr-integration.md` and `backend/rfdetr_api_example.py`.
 

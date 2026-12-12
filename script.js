@@ -42,12 +42,6 @@ const state = {
   verifiedCount: 0,
   todayChecks: 0,
   activeExerciseIndex: 0,
-  tracePercent: 0,
-  traceCleanMs: 0,
-  traceRequiredMs: 10_000,
-  traceLastTickAt: 0,
-  trust: 92,
-  form: 88,
   visionMode: "local",
   cameraPaused: false,
   cameraUiHidden: true,
@@ -295,8 +289,9 @@ async function ensurePoseLandmarker() {
   if (vision.poseLoadPromise) return vision.poseLoadPromise;
 
   vision.poseLoadPromise = (async () => {
-    const { FilesetResolver, PoseLandmarker } = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/+esm");
-    const fileset = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm");
+    const visionBase = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32";
+    const { FilesetResolver, PoseLandmarker } = await import(`${visionBase}/vision_bundle.mjs`);
+    const fileset = await FilesetResolver.forVisionTasks(`${visionBase}/wasm`);
     const landmarker = await PoseLandmarker.createFromOptions(fileset, {
       baseOptions: {
         modelAssetPath: poseModelUrl,
@@ -1055,18 +1050,13 @@ async function testApiConnection(rawBase, { silent = false } = {}) {
   }
 }
 
-const localVisionEndpoint = ["localhost", "127.0.0.1"].includes(window.location.hostname)
-  ? "http://localhost:8000/api/rfdetr/detect"
-  : "";
-
 const vision = {
-  endpoint:
-    window.PRESSURE_VISION_ENDPOINT ||
-    localStorage.getItem("pressureVisionEndpoint") ||
-    localVisionEndpoint,
+  endpoint: window.PRESSURE_VISION_ENDPOINT || localStorage.getItem("pressureVisionEndpoint"),
   stream: null,
   timer: null,
-  traceTimer: null,
+  counter: new RepCounter(),
+  error: "",
+  pendingFrame: false,
   requesting: false,
   session: 0,
   raf: null,
@@ -1075,8 +1065,9 @@ const vision = {
   poseLandmarker: null,
   poseLoadPromise: null,
   poseLastVideoTime: -1,
-  poseMotionScore: 0,
-  poseCoverageScore: 0,
+  overlayChanged: false,
+  uiKey: "",
+  lastRemoteFrame: -Infinity,
 };
 
 const poseModelUrl =
@@ -1085,6 +1076,8 @@ const poseModelUrl =
 const exercises = [
   {
     title: "Goblet squat",
+    movement: "squat",
+    descend: "Zak rustig door je knieën.",
     short: "Geaccepteerd",
     datasetId: "1760",
     datasetName: "dumbbell goblet squat",
@@ -1092,15 +1085,13 @@ const exercises = [
     target: "quads",
     muscleGroup: "glutes",
     secondaryMuscles: ["hamstrings", "calves"],
-    instruction: "Houd de dumbbell dicht bij je borst en laat knieën, heupen en voeten volledig in beeld.",
+    instruction: "Houd de dumbbell bij je borst. Zak door je knieën en kom weer helemaal rechtop.",
     cues: ["Borst blijft hoog", "Heupen zakken naar achteren", "Knieën volgen de tenen"],
-    traceFocus: "Diepte, kniehoek en rompstabiliteit",
-    form: 96,
-    trust: 95,
-    lock: "Diepte en kniehoek goed",
   },
   {
     title: "Romanian deadlift",
+    movement: "hinge",
+    descend: "Schuif je heupen naar achteren.",
     short: "Geaccepteerd",
     datasetId: "1459",
     datasetName: "dumbbell romanian deadlift",
@@ -1108,31 +1099,27 @@ const exercises = [
     target: "glutes",
     muscleGroup: "hamstrings",
     secondaryMuscles: ["lower back"],
-    instruction: "Maak de heup-hinge zichtbaar: rug neutraal, knieën licht gebogen en dumbbells dicht bij je benen.",
+    instruction: "Duw je heupen naar achteren met licht gebogen knieën. Houd de gewichten dicht bij je benen en kom weer rechtop.",
     cues: ["Heupen schuiven naar achteren", "Rug blijft lang", "Gewicht blijft dicht bij het lichaam"],
-    traceFocus: "Hip hinge, ruglijn en hamstring range",
-    form: 93,
-    trust: 94,
-    lock: "Hip hinge stabiel",
   },
   {
-    title: "Push-up hold",
-    short: "10 sec live controle nodig",
+    title: "Push-up",
+    movement: "pushup",
+    descend: "Buig je ellebogen en zak rustig.",
+    short: "Volledige push-ups",
     datasetId: "0258",
     datasetName: "clock push-up",
     equipment: "body weight",
     target: "pectorals",
     muscleGroup: "triceps",
     secondaryMuscles: ["shoulders", "core"],
-    instruction: "Zorg dat schouders, heupen en voeten zichtbaar zijn. Houd je lichaam 10 sec als één rechte lijn.",
+    instruction: "Houd je lichaam in één lijn. Buig je ellebogen, laat je borst zakken en druk jezelf weer omhoog.",
     cues: ["Handen onder schouders", "Heupen blijven hoog", "Schouders, heupen en enkels op één lijn"],
-    traceFocus: "Schouderlijn, plankhouding en live stabiliteit",
-    form: 88,
-    trust: 92,
-    lock: "Schouderhoek 10 sec vasthouden",
   },
   {
     title: "Walking lunge",
+    movement: "lunge",
+    descend: "Stap uit en buig beide knieën.",
     short: "Vrij na oefening 3",
     datasetId: "1460",
     datasetName: "walking lunge",
@@ -1140,12 +1127,8 @@ const exercises = [
     target: "glutes",
     muscleGroup: "quadriceps",
     secondaryMuscles: ["hamstrings", "calves"],
-    instruction: "Stap rustig vooruit zodat de camera knie-alignment, balans en stride kan volgen.",
+    instruction: "Stap uit, buig beide knieën en kom weer rechtop. Wissel van been. Elke stap telt één keer.",
     cues: ["Romp blijft rechtop", "Voorste knie boven de enkel", "Stap gecontroleerd door"],
-    traceFocus: "Stride, balans en knie-alignment",
-    form: 86,
-    trust: 90,
-    lock: "Stride symmetrie nodig",
   },
 ];
 
@@ -1185,7 +1168,7 @@ function sheetFocusableElements(sheet) {
   );
   return nodes.filter((node) => {
     if (!(node instanceof HTMLElement)) return false;
-    if (node.closest("[aria-hidden='true']")) return false;
+    if (node.closest("[hidden], [aria-hidden='true']")) return false;
     if (node instanceof HTMLButtonElement) return !node.disabled;
     if (node instanceof HTMLInputElement) return !node.disabled;
     return !node.hasAttribute("disabled");
@@ -1224,6 +1207,10 @@ function showSheet({
 function closeSheet() {
   const sheet = document.querySelector("#action-sheet");
   if (!sheet) return;
+  const example = document.querySelector("#movement-example");
+  example.hidden = true;
+  example.replaceChildren();
+  document.querySelector("#sheet-secondary").hidden = false;
   sheet.classList.remove("open");
   sheet.setAttribute("aria-hidden", "true");
   setSheetBackdropState(false);
@@ -1231,6 +1218,7 @@ function closeSheet() {
   state.sheetSecondaryAction = null;
   if (state.sheetLastFocus instanceof HTMLElement) state.sheetLastFocus.focus();
   state.sheetLastFocus = null;
+  if (activeCameraScreen()) updateTraceGateUI();
 }
 
 function resetToLocalSetup() {
@@ -1441,7 +1429,7 @@ function showScreen(name) {
     }
     updateCamera();
     startVision();
-  } else if (vision.traceTimer) {
+  } else if (vision.timer) {
     stopVision();
   }
   if (name === "profile") syncUserUI();
@@ -1677,10 +1665,7 @@ function loadWorkout() {
   state.verifiedCount = previous?.verifiedCount || 0;
   state.todayChecks = previous?.day === day ? previous.checks : 0;
   state.activeExerciseIndex = Math.min(state.todayChecks, exercises.length - 1);
-  state.form = currentExercise().form;
-  state.trust = currentExercise().trust;
-  state.traceCleanMs = 0;
-  state.tracePercent = 0;
+  vision.counter = new RepCounter();
 }
 
 function saveWorkout() {
@@ -1707,8 +1692,8 @@ function updateExerciseRows() {
     const gear = exercise.equipment === "body weight" ? "Eigen gewicht" : "Dumbbell";
     row.innerHTML = `
       <span class="step-badge">${done ? "✓" : String(index + 1).padStart(2, "0")}</span>
-      <span><strong>${exercise.title}</strong><small>10 sec · ${gear}</small></span>
-      <em>${done ? "Klaar" : active ? "Start" : "Straks"}</em>`;
+      <span><strong>${exercise.title}</strong><small>${repGoal} herhalingen · ${gear}</small></span>
+      <em>${done ? "Klaar" : active ? "Start" : "Voorbeeld"}</em>`;
     if (active) {
       row.setAttribute("aria-current", "step");
       row.id = "current-exercise-row";
@@ -1735,7 +1720,8 @@ function updateHome() {
   setText("#progress-pill", left ? `Nog ${left} te gaan` : "Alles klaar");
   setText("#today-label", left ? `Vandaag · vóór ${state.group.deadline}` : "Vandaag · voltooid");
   setText("#home-title", left ? current.title : "Training klaar!");
-  setText("#mission-copy", left ? current.cues[0] + ". Blijf 10 seconden in beeld." : "Alle vier de oefeningen zijn afgerond.");
+  setText("#mission-copy", left ? `${repGoal} herhalingen. Zet je camera opzij en kom helemaal in beeld.` : "Alle vier de oefeningen zijn afgerond.");
+  document.querySelector("#home-example").hidden = !left;
   setText("#main-cta-label", left ? `Start oefening ${state.activeExerciseIndex + 1}` : "Bekijk resultaat");
   const progress = document.querySelector("#home-progress");
   progress.setAttribute("aria-valuenow", state.todayChecks);
@@ -2545,16 +2531,7 @@ function updateCamera() {
   setText("#camera-equipment", formatExerciseValue(current.equipment));
   setText("#camera-target", formatExerciseValue(current.target));
   setText("#camera-source", `Trace pack ${current.datasetId}`);
-  setText("#form-score", `${state.form}%`);
-  setText("#trust-score", `${state.trust}%`);
-  setText("#angle-line", current.lock);
   renderCameraCues(current);
-
-  const fill = document.querySelector("#trace-fill");
-  const bar = document.querySelector(".trace-bar");
-  if (fill) fill.style.width = `${state.tracePercent}%`;
-  if (bar) bar.setAttribute("aria-valuenow", String(state.tracePercent));
-
   updateVisionUI(vision.lastDetections);
   updateTraceGateUI();
 }
@@ -2590,27 +2567,23 @@ function openCamera() {
 }
 
 function handleExerciseClick(index) {
-  if (index < state.todayChecks) {
-    showSheet({
-      label: "Al klaar",
-      title: `${exercises[index].title} is geaccepteerd`,
-      message: "Deze oefening telt al mee voor je workout van vandaag.",
-    });
-    return;
-  }
+  if (index === state.todayChecks) openCamera();
+  else showExample(index);
+}
 
-  if (index === state.activeExerciseIndex) {
-    openCamera();
-    return;
-  }
-
+function showExample(index = state.activeExerciseIndex) {
+  const exercise = exercises[index];
+  const canStart = index === state.todayChecks && !activeCameraScreen();
+  vision.counter.interrupt();
   showSheet({
-    label: "Nog niet beschikbaar",
-    title: "Rond eerst de vorige check af",
-    message: `${exercises[index].title} opent zodra oefening ${state.activeExerciseIndex + 1} is geaccepteerd.`,
-    primary: "Start huidige check",
-    onPrimary: openCamera,
+    label: index < state.todayChecks ? "Vandaag afgerond" : "Voorbeeld · zijaanzicht",
+    title: exercise.title,
+    message: exercise.instruction,
+    primary: canStart ? "Start oefening" : "Terug naar training",
+    onPrimary: canStart ? openCamera : null,
   });
+  document.querySelector("#sheet-secondary").hidden = !canStart;
+  renderMovementExample(exercise.movement);
 }
 
 function normalizeDetections(payload) {
@@ -2640,15 +2613,6 @@ function normalizeDetections(payload) {
       return { label, confidence, x, y, width, height };
     })
     .filter((item) => item.confidence >= 0.35);
-}
-
-function localFallbackDetections() {
-  const current = currentExercise();
-  return [
-    { label: "person", confidence: 0.96, x: 0.24, y: 0.18, width: 0.5, height: 0.68 },
-    { label: "full body", confidence: current.title === "Walking lunge" ? 0.89 : 0.92, x: 0.18, y: 0.16, width: 0.62, height: 0.74 },
-    { label: current.title.toLowerCase(), confidence: 0.86, x: 0.3, y: 0.34, width: 0.42, height: 0.38 },
-  ];
 }
 
 function detectionLabel(detection) {
@@ -2691,104 +2655,8 @@ function detectionTags(detections) {
   return [...bestByLabel.values()].sort((a, b) => b.confidence - a.confidence).slice(0, 4);
 }
 
-function clampNumber(value, min, max) {
-  return Math.min(max, Math.max(min, value));
-}
-
 function visibilityOf(landmark) {
   return Number(landmark?.visibility ?? landmark?.presence ?? 0);
-}
-
-function buildPoseBox(landmarks = []) {
-  const points = landmarks.filter((landmark) => visibilityOf(landmark) >= 0.35);
-  if (!points.length) return null;
-
-  const xs = points.map((landmark) => Number(landmark.x ?? 0));
-  const ys = points.map((landmark) => Number(landmark.y ?? 0));
-  const minX = clampNumber(Math.min(...xs), 0, 1);
-  const maxX = clampNumber(Math.max(...xs), 0, 1);
-  const minY = clampNumber(Math.min(...ys), 0, 1);
-  const maxY = clampNumber(Math.max(...ys), 0, 1);
-  const padX = Math.max(0.04, (maxX - minX) * 0.12);
-  const padY = Math.max(0.05, (maxY - minY) * 0.12);
-  const left = clampNumber(minX - padX, 0, 1);
-  const top = clampNumber(minY - padY, 0, 1);
-  const right = clampNumber(maxX + padX, 0, 1);
-  const bottom = clampNumber(maxY + padY, 0, 1);
-
-  return {
-    x: left,
-    y: top,
-    width: clampNumber(right - left, 0.1, 1),
-    height: clampNumber(bottom - top, 0.1, 1),
-  };
-}
-
-function poseCoverageScore(landmarks = []) {
-  const tracked = [11, 12, 23, 24, 25, 26, 27, 28]
-    .map((index) => landmarks[index])
-    .filter((landmark) => landmark && visibilityOf(landmark) >= 0.35).length;
-  return clampNumber(Math.round((tracked / 8) * 100), 0, 100);
-}
-
-function poseMotionScore(landmarks = []) {
-  if (!Array.isArray(landmarks) || !landmarks.length) return 0;
-
-  const indices = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
-  const tracked = indices.map((index) => landmarks[index]).filter((landmark) => landmark && visibilityOf(landmark) >= 0.35);
-  if (tracked.length < 3) return 0;
-
-  const previous = vision.lastPoseLandmarks || [];
-  if (!previous.length) return 18;
-
-  let totalDelta = 0;
-  let count = 0;
-  indices.forEach((index) => {
-    const current = landmarks[index];
-    const previousLandmark = previous[index];
-    if (!current || !previousLandmark) return;
-    totalDelta += Math.abs(Number(current.x ?? 0) - Number(previousLandmark.x ?? 0));
-    totalDelta += Math.abs(Number(current.y ?? 0) - Number(previousLandmark.y ?? 0));
-    count += 1;
-  });
-
-  if (!count) return 0;
-  const averageDelta = totalDelta / (count * 2);
-  return clampNumber(Math.round(averageDelta * 1200), 0, 100);
-}
-
-function poseResultToDetections(result) {
-  const landmarks = Array.isArray(result?.landmarks?.[0]) ? result.landmarks[0] : [];
-  const box = buildPoseBox(landmarks);
-  if (!box) {
-    vision.lastPoseLandmarks = [];
-    vision.poseCoverageScore = 0;
-    vision.poseMotionScore = 0;
-    return { detections: [], landmarks: [] };
-  }
-
-  const coverage = poseCoverageScore(landmarks);
-  const motion = poseMotionScore(landmarks);
-  vision.lastPoseLandmarks = landmarks;
-  vision.poseCoverageScore = coverage;
-  vision.poseMotionScore = motion;
-
-  return {
-    detections: [
-      { label: "person", confidence: clampNumber(0.55 + coverage / 200, 0.55, 0.99), ...box },
-      {
-        label: "full body",
-        confidence: clampNumber((coverage * 0.6 + (box.height > 0.6 ? 20 : 8) + (motion < 30 ? 12 : 0)) / 100, 0.35, 0.98),
-        ...box,
-      },
-      {
-        label: motion < 20 ? "steady posture" : "movement",
-        confidence: clampNumber((motion / 100) * 0.8 + 0.2, 0.2, 0.98),
-        ...box,
-      },
-    ],
-    landmarks,
-  };
 }
 
 function updateVisionUI(detections = []) {
@@ -2797,7 +2665,7 @@ function updateVisionUI(detections = []) {
   const summary = document.querySelector("#vision-summary");
   if (!status || !tags || !summary) return;
 
-  const detected = enrichDetections(detections.length ? detections : localFallbackDetections());
+  const detected = enrichDetections(detections);
   const tagItems = detectionTags(detected);
   const hasPerson = detected.some(isPersonDetection);
   const hasBody = detected.some((item) => item.label.toLowerCase().includes("body"));
@@ -2821,156 +2689,74 @@ function updateVisionUI(detections = []) {
       ? "Full body is zichtbaar. De trace kan meetellen."
       : "Stap verder naar achteren tot je hele lichaam zichtbaar is.";
 
-  setText("#form-score", hasBody ? `${state.form}%` : "Hold");
-  setText("#trust-score", hasPerson ? `${state.trust}%` : "Laag");
 }
 
 function activeCameraScreen() {
   return Boolean(screens.camera?.classList.contains("active"));
 }
 
-function currentTraceDetections() {
-  return enrichDetections(vision.lastDetections.length ? vision.lastDetections : localFallbackDetections());
+function canTrack() {
+  return activeCameraScreen() && !state.cameraPaused && !isSheetOpen() && !document.hidden;
 }
 
-function traceDetectionState() {
-  const detections = currentTraceDetections();
-  const hasPerson = detections.some(isPersonDetection);
-  const hasBody = detections.some((item) => item.label.toLowerCase().includes("body"));
-  const coverageReady = state.visionMode === "pose" ? vision.poseCoverageScore >= 35 : hasBody;
-  const canProgress =
-    activeCameraScreen() &&
-    !state.cameraPaused && !isSheetOpen() && !vision.requesting && !document.hidden &&
-    (state.visionMode !== "local" || !state.apiBase) &&
-    hasPerson &&
-    hasBody &&
-    coverageReady &&
-    state.todayChecks < exercises.length;
-  return { detections, hasPerson, hasBody, canProgress };
-}
-
-function traceReady() {
-  return state.traceCleanMs >= state.traceRequiredMs;
-}
-
-function setTraceLine(selector, mode, text) {
-  const line = document.querySelector(selector);
-  if (!line) return;
-  line.classList.remove("okay", "warning", "blocked");
-  line.classList.add(mode);
-  line.textContent = text;
+function movementHint() {
+  const counter = vision.counter;
+  if (state.cameraPaused) return "Gepauzeerd";
+  if (counter.count >= repGoal) return "Doel gehaald. Ga door of tik op Afronden.";
+  if (vision.error) return vision.error;
+  if (vision.requesting) return "Sta cameratoegang toe om te starten.";
+  if (!vision.poseLandmarker) return "Bewegingsherkenning laden…";
+  if (!counter.tracked) return "Draai je zij naar de camera. Zorg dat je van hoofd tot voeten in beeld bent.";
+  if (counter.expected === "start") return currentExercise().movement === "pushup"
+    ? "Begin in plank met gestrekte armen." : "Begin rechtop, met gestrekte benen.";
+  if (counter.expected === "return") return "Kom helemaal terug omhoog.";
+  return currentExercise().descend;
 }
 
 function updateTraceGateUI() {
-  const { hasPerson, hasBody, canProgress } = traceDetectionState();
-  const ready = traceReady();
-  const leftMs = Math.max(0, state.traceRequiredMs - state.traceCleanMs);
-  const leftSeconds = Math.ceil(leftMs / 1000);
-  const progress = Math.min(100, Math.round((state.traceCleanMs / state.traceRequiredMs) * 100));
-  state.tracePercent = progress;
-
-  const fill = document.querySelector("#trace-fill");
-  const bar = document.querySelector(".trace-bar");
-  if (fill) fill.style.width = `${progress}%`;
-  if (bar) bar.setAttribute("aria-valuenow", String(progress));
-
-  setText("#trace-timer", ready ? "DONE" : `00:${String(leftSeconds).padStart(2, "0")}`);
-  setText(
-    "#trace-hint",
-    ready ? "Trace locked. Je kunt deze oefening nu accepteren." : `${currentExercise().traceFocus}. Blijf 10 seconden live in beeld.`,
-  );
-  setText("#motion-score", state.cameraPaused ? "Pauze" : ready ? "Ready" : canProgress ? `${vision.poseMotionScore || 0}%` : "Wacht");
-
-  setTraceLine(
-    "#full-body-line",
-    hasPerson && hasBody ? "okay" : "blocked",
-    hasPerson && hasBody ? "Full body zichtbaar" : "Zet je hele lichaam in beeld",
-  );
-  setTraceLine(
-    "#movement-line",
-    canProgress || ready ? "okay" : state.cameraPaused ? "warning" : "blocked",
-    ready ? "10 sec live trace voltooid" : state.cameraPaused ? "Trace gepauzeerd" : canProgress ? "Live trace loopt" : "Trace wacht op live beeld",
-  );
-  setTraceLine(
-    "#angle-line",
-    ready ? "okay" : canProgress ? "warning" : "blocked",
-    ready ? `${currentExercise().title} geaccepteerd door trace` : currentExercise().lock,
-  );
-
-  const local = state.visionMode === "local";
-  const feedback = vision.requesting ? "Sta cameratoegang toe om te starten."
-    : state.cameraPaused ? "Gepauzeerd"
-    : local && state.apiBase ? "Geen live controle. Controleer je camera of ga terug."
-    : local ? "Alleen een timer · geen cameracontrole"
-    : ready ? "Klaar om op te slaan" : canProgress ? currentExercise().cues[0] : "Zorg dat je hele lichaam in beeld is.";
-  const hint = document.querySelector("#camera-feedback");
-  if (hint.textContent !== feedback) hint.textContent = feedback;
-  setText("#camera-record-label", state.cameraPaused ? "Pauze" : vision.requesting ? "Camera" : local ? "Timer" : "Live");
-  document.querySelector("#camera-progress").value = progress;
+  const count = vision.counter.count;
+  const ready = count >= repGoal;
+  const feedback = movementHint();
+  const status = state.cameraPaused ? "Pauze" : vision.error ? "Geen telling"
+    : vision.requesting || !vision.poseLandmarker ? "Camera" : "Live";
+  const label = count > repGoal ? `${count} herhalingen` : `${count} / ${repGoal} herhalingen`;
+  const acceptButton = document.querySelector("#simulate-verify");
+  const disabled = !ready || !canTrack();
+  const uiKey = [feedback, status, count, disabled, state.cameraPaused].join("|");
+  if (vision.uiKey === uiKey) return;
+  vision.uiKey = uiKey;
+  for (const [selector, value] of [["#camera-feedback", feedback], ["#camera-record-label", status],
+    ["#rep-count", label], ["#simulate-verify", state.cameraPaused ? "Pauze" : "Afronden"]]) {
+    const element = document.querySelector(selector);
+    if (element.textContent !== value) element.textContent = value;
+  }
+  const progress = document.querySelector("#camera-progress");
+  progress.max = repGoal;
+  progress.value = Math.min(count, repGoal);
   const pause = document.querySelector("#pause-trace");
   pause.setAttribute("aria-label", state.cameraPaused ? "Hervat oefening" : "Pauzeer oefening");
   pause.querySelector("path").setAttribute("d", state.cameraPaused ? "M7 4v16l12-8Z" : "M9 6v12M15 6v12");
-  const acceptButton = document.querySelector("#simulate-verify");
-  if (acceptButton instanceof HTMLButtonElement) {
-    acceptButton.disabled = !ready || !canProgress;
-    acceptButton.setAttribute("aria-disabled", acceptButton.disabled ? "true" : "false");
-    acceptButton.classList.toggle("ready", ready);
-    acceptButton.textContent = state.cameraPaused ? "Pauze" : ready ? "Afronden" : `Nog ${leftSeconds} sec`;
-  }
+  acceptButton.disabled = disabled;
+  acceptButton.setAttribute("aria-disabled", String(disabled));
+  acceptButton.classList.toggle("ready", !disabled);
 }
 
-function resetTraceGate({ announce = false } = {}) {
-  state.traceCleanMs = 0;
-  state.traceLastTickAt = Date.now();
-  state.tracePercent = 0;
+function resetTraceGate() {
+  vision.counter = new RepCounter();
   updateTraceGateUI();
-  if (announce) setLiveStatus("Trace opnieuw gestart");
-}
-
-function tickTraceGate() {
-  if (!activeCameraScreen()) {
-    state.traceLastTickAt = Date.now();
-    return;
-  }
-
-  const now = Date.now();
-  const previous = state.traceLastTickAt || now;
-  const delta = Math.min(600, Math.max(0, now - previous));
-  state.traceLastTickAt = now;
-
-  if (!traceReady()) {
-    const { canProgress } = traceDetectionState();
-    if (canProgress) {
-      state.traceCleanMs = Math.min(state.traceRequiredMs, state.traceCleanMs + delta);
-    } else if (!state.cameraPaused && state.traceCleanMs > 0) {
-      state.traceCleanMs = Math.max(0, state.traceCleanMs - Math.round(delta * 0.35));
-    }
-  }
-
-  updateTraceGateUI();
-}
-
-function startTraceGate() {
-  state.traceLastTickAt = Date.now();
-  updateTraceGateUI();
-  if (!vision.traceTimer) {
-    vision.traceTimer = window.setInterval(tickTraceGate, 400);
-  }
 }
 
 function drawVisionOverlay(detections = []) {
   const canvas = document.querySelector("#vision-overlay");
   if (!canvas) return;
 
-  const rect = canvas.getBoundingClientRect();
-  const scale = window.devicePixelRatio || 1;
-  canvas.width = Math.round(rect.width * scale);
-  canvas.height = Math.round(rect.height * scale);
-
+  const video = document.querySelector("#camera-video");
+  const rect = { width: video.videoWidth, height: video.videoHeight };
+  if (canvas.width !== rect.width) canvas.width = rect.width;
+  if (canvas.height !== rect.height) canvas.height = rect.height;
   const ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.save();
-  ctx.scale(scale, scale);
 
   if (vision.lastPoseLandmarks?.length) {
     const connections = [
@@ -3018,7 +2804,6 @@ function drawVisionOverlay(detections = []) {
     const y = detection.y * rect.height;
     const width = detection.width * rect.width;
     const height = detection.height * rect.height;
-    const label = detectionLabel(detection);
 
     ctx.strokeStyle = detection.label.toLowerCase().includes("person") ? "#ff5a00" : "#168a3a";
     ctx.lineWidth = 3;
@@ -3026,21 +2811,16 @@ function drawVisionOverlay(detections = []) {
     ctx.shadowBlur = 8;
     ctx.strokeRect(x, y, width, height);
 
-    ctx.shadowBlur = 0;
-    ctx.font = "900 11px Inter, sans-serif";
-    const labelWidth = ctx.measureText(label).width + 14;
-    ctx.fillStyle = "#050505";
-    ctx.fillRect(x, Math.max(8, y - 27), labelWidth, 23);
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText(label, x + 7, Math.max(24, y - 11));
   });
 
   ctx.restore();
 }
 
 function drawVisionLoop() {
-  const detections = vision.lastDetections.length ? enrichDetections(vision.lastDetections) : localFallbackDetections();
-  drawVisionOverlay(state.visionMode === "local" ? [] : detections);
+  if (vision.overlayChanged) {
+    drawVisionOverlay(state.visionMode === "rfdetr" ? vision.lastDetections : []);
+    vision.overlayChanged = false;
+  }
   vision.raf = requestAnimationFrame(drawVisionLoop);
 }
 
@@ -3057,60 +2837,39 @@ function captureFrame() {
 }
 
 async function detectFrame() {
-  if (state.cameraPaused || !vision.stream) return;
+  if (!canTrack() || !vision.stream || vision.pendingFrame || vision.poseLoadPromise) return;
+  if (vision.error && vision.poseLandmarker) return;
   const session = vision.session;
+  const video = document.querySelector("#camera-video");
+  if (video.readyState < 2 || !video.videoHeight || video.currentTime === vision.poseLastVideoTime) return;
+  vision.poseLastVideoTime = video.currentTime;
 
-  if (!vision.endpoint) {
-    const landmarker = vision.poseLandmarker || (await ensurePoseLandmarker());
-    if (session !== vision.session) return;
-    if (!landmarker) {
-      state.visionMode = "local";
-      vision.lastDetections = localFallbackDetections();
-      vision.lastPoseLandmarks = [];
-      updateVisionUI(vision.lastDetections);
-      updateTraceGateUI();
-      return;
-    }
-
-    const video = document.querySelector("#camera-video");
-    if (!video || video.readyState < 2) {
-      state.visionMode = "local";
-      vision.lastDetections = localFallbackDetections();
-      updateVisionUI(vision.lastDetections);
-      updateTraceGateUI();
-      return;
-    }
-
-    const timestampMs = Math.floor(performance.now());
-    if (timestampMs === vision.poseLastVideoTime) return;
-    vision.poseLastVideoTime = timestampMs;
-
+  if (vision.poseLandmarker) {
     try {
-      const result = landmarker.detectForVideo(video, timestampMs);
-      const analysis = poseResultToDetections(result);
+      const now = performance.now();
+      const result = vision.poseLandmarker.detectForVideo(video, now);
+      vision.lastPoseLandmarks = result.landmarks?.[0] || [];
+      vision.counter.observe(currentExercise().movement, vision.lastPoseLandmarks, video.videoWidth / video.videoHeight, now);
       state.visionMode = "pose";
-      vision.lastDetections = analysis.detections.length ? analysis.detections : localFallbackDetections();
-      if (!analysis.landmarks.length) vision.lastPoseLandmarks = [];
     } catch (error) {
       console.warn("pose_detection_failed", error);
-      state.visionMode = "local";
-      vision.lastDetections = localFallbackDetections();
+      vision.counter.interrupt();
+      vision.error = "Herkenning onderbroken. Tik op Opnieuw.";
+      vision.poseLandmarker.close?.();
+      vision.poseLandmarker = null;
       vision.lastPoseLandmarks = [];
+      vision.lastDetections = [];
     }
-
-    updateVisionUI(vision.lastDetections);
+    vision.overlayChanged = true;
     updateTraceGateUI();
     return;
   }
 
+  if (!vision.endpoint || !vision.error || performance.now() - vision.lastRemoteFrame < 650) return;
   const image = captureFrame();
-  if (!image) {
-    state.visionMode = "local";
-    vision.lastDetections = localFallbackDetections();
-    updateVisionUI(vision.lastDetections);
-    return;
-  }
-
+  if (!image) return;
+  vision.lastRemoteFrame = performance.now();
+  vision.pendingFrame = true;
   try {
     const response = await fetch(vision.endpoint, {
       method: "POST",
@@ -3135,20 +2894,24 @@ async function detectFrame() {
   } catch {
     if (session !== vision.session) return;
     state.visionMode = "local";
-    vision.lastDetections = localFallbackDetections();
-    vision.lastPoseLandmarks = [];
+    vision.lastDetections = [];
+  } finally {
+    if (session === vision.session) vision.pendingFrame = false;
   }
-
+  vision.overlayChanged = true;
   updateVisionUI(vision.lastDetections);
-  updateTraceGateUI();
 }
 
 function stopVision() {
   vision.session += 1;
   clearInterval(vision.timer);
-  clearInterval(vision.traceTimer);
   cancelAnimationFrame(vision.raf);
-  vision.timer = vision.traceTimer = vision.raf = null;
+  vision.timer = vision.raf = null;
+  vision.pendingFrame = false;
+  vision.requesting = false;
+  vision.lastPoseLandmarks = [];
+  vision.lastDetections = [];
+  drawVisionOverlay();
   vision.stream?.getTracks().forEach((track) => track.stop());
   vision.stream = null;
   const video = document.querySelector("#camera-video");
@@ -3160,31 +2923,18 @@ function stopVision() {
 }
 
 async function startVision() {
-  if (vision.traceTimer) return;
+  if (vision.timer) return;
   const session = ++vision.session;
-  vision.requesting = Boolean(navigator.mediaDevices?.getUserMedia);
   const video = document.querySelector("#camera-video");
-  if (!video) return;
-
+  vision.requesting = Boolean(navigator.mediaDevices?.getUserMedia);
+  vision.error = vision.requesting ? "" : "Camera niet beschikbaar. Controleer je browser en tik op Opnieuw.";
   vision.poseLastVideoTime = -1;
-  vision.lastPoseLandmarks = [];
-  vision.poseCoverageScore = 0;
-  vision.poseMotionScore = 0;
+  vision.lastRemoteFrame = -Infinity;
+  vision.timer = window.setInterval(detectFrame, 80);
+  drawVisionLoop();
+  resetTraceGate();
 
-  if (!vision.raf) {
-    vision.lastDetections = localFallbackDetections();
-    drawVisionLoop();
-    updateVisionUI(vision.lastDetections);
-  }
-
-  if (!vision.timer) {
-    detectFrame();
-    vision.timer = window.setInterval(detectFrame, 650);
-  }
-  startTraceGate();
-  void ensurePoseLandmarker();
-
-  if (!vision.stream && vision.requesting) {
+  if (vision.requesting) {
     try {
       const baseVideoConstraints = {
         width: { ideal: 1280 },
@@ -3214,14 +2964,27 @@ async function startVision() {
       vision.stream = stream;
       video.srcObject = stream;
       video.classList.add("is-live");
-      setLiveStatus("Camera preview actief");
+      vision.requesting = false;
+      updateTraceGateUI();
+      stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+        if (session !== vision.session) return;
+        vision.counter.interrupt();
+        vision.error = "Camera onderbroken. Tik op Opnieuw.";
+        updateTraceGateUI();
+      });
+      const model = await ensurePoseLandmarker();
+      if (session !== vision.session) return;
+      if (!model) vision.error = "Herkenning niet geladen. Controleer je verbinding en tik op Opnieuw.";
     } catch {
       if (session !== vision.session) return;
       video.classList.remove("is-live");
       state.visionMode = "local";
-      setLiveStatus("Camera niet beschikbaar.");
+      vision.error = "Geen camerabeeld. Sta cameratoegang toe en tik op Opnieuw.";
     } finally {
-      if (session === vision.session) vision.requesting = false;
+      if (session === vision.session) {
+        vision.requesting = false;
+        updateTraceGateUI();
+      }
     }
   }
 }
@@ -3232,27 +2995,15 @@ async function acceptCurrentExercise() {
     setLiveStatus("Een nieuwe trainingsdag is begonnen.");
     return;
   }
-  if (!traceDetectionState().canProgress) return;
-  if (!traceReady()) {
-    const leftSeconds = Math.ceil(Math.max(0, state.traceRequiredMs - state.traceCleanMs) / 1000);
-    showSheet({
-      label: "Trace nodig",
-      title: "Nog niet genoeg live bewijs",
-      message: `Blijf nog ${leftSeconds} seconden volledig in beeld. Daarna opent de check automatisch.`,
-    });
-    return;
-  }
-
+  if (!canTrack() || vision.counter.count < repGoal) return;
   const current = currentExercise();
-  addFeedItem(`${current.title} afgerond`, state.visionMode === "local" ? "Lokale timer" : "Cameracheck", "good");
+  addFeedItem(`${current.title} afgerond`, `${vision.counter.count} herhalingen`, "good");
 
   if (state.activeExerciseIndex < exercises.length - 1) {
     state.todayChecks = Math.min(exercises.length, state.todayChecks + 1);
     state.activeExerciseIndex += 1;
     saveWorkout();
     resetTraceGate();
-    state.form = currentExercise().form;
-    state.trust = currentExercise().trust;
     updateHome();
     updateCamera();
     showScreen("home");
@@ -3274,10 +3025,6 @@ async function acceptCurrentExercise() {
   state.todayChecks = exercises.length;
   saveWorkout();
   stopVision();
-  state.traceCleanMs = state.traceRequiredMs;
-  state.tracePercent = 100;
-  setText("#trace-timer", "DONE");
-  setText("#motion-score", "Locked");
   setText("#success-streak", String(state.streak));
   addFeedItem("Je hebt 4/4 gehaald", "Training afgerond", "good");
   updateHome();
@@ -3289,11 +3036,13 @@ async function acceptCurrentExercise() {
 }
 
 function scanAgain() {
-  resetTraceGate({ announce: true });
-  state.form = currentExercise().form;
-  state.trust = currentExercise().trust;
-  vision.lastDetections = localFallbackDetections();
-  updateCamera();
+  if (vision.error) {
+    stopVision();
+    startVision();
+    return;
+  }
+  resetTraceGate();
+  setLiveStatus("Teller opnieuw gestart");
 }
 
 function destinationLabel() {
@@ -4929,7 +4678,11 @@ document.querySelector("#create-new-toggle")?.addEventListener("change", () => {
   updateInvitePreview();
 });
 
+document.querySelector("#home-example").addEventListener("click", () => showExample());
+document.querySelector("#camera-example").addEventListener("click", () => showExample());
+
 document.querySelector("#pause-trace").addEventListener("click", () => {
+  vision.counter.interrupt();
   state.cameraPaused = !state.cameraPaused;
   updateTraceGateUI();
 });
@@ -5547,7 +5300,10 @@ bootApp();
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
-    if (activeCameraScreen()) showScreen("home");
+    if (activeCameraScreen()) {
+      if (isSheetOpen()) closeSheet();
+      showScreen("home");
+    }
   } else if (workout.day !== localDay()) {
     updateHome();
     updateCamera();

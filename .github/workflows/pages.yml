@@ -27,6 +27,8 @@ jobs:
       - name: Verify frontend bundle
         run: |
           node --check script.js
+          node --check assets/movement.js
+          node --check assets/exercise-examples.js
           node scripts/a11y_check.mjs
 
       - name: Verify backend compiles
@@ -43,7 +45,7 @@ jobs:
           if [ -d stitch-screens ]; then cp -Rv stitch-screens _site/stitch-screens; fi
           SHA="${GITHUB_SHA::7}"
           sed "s/?v=dev\"/?v=${SHA}\"/g" index.html > _site/index.html
-          for asset in styles.css script.js; do
+          for asset in styles.css script.js assets/movement.js assets/exercise-examples.js; do
             test -s "_site/$asset"
             grep -Fq "\"./${asset}?v=${SHA}\"" _site/index.html
           done
