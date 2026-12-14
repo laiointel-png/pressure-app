@@ -1987,6 +1987,74 @@ svg {
   overflow-wrap: anywhere;
 }
 
+.score-actions, #score-form {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+#score-actions[hidden], #score-copy[hidden] {
+  display: none;
+}
+
+#score-import summary {
+  padding: 14px 0;
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+#score-link, #score-copy {
+  width: 100%;
+  min-width: 0;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--soft);
+  color: var(--text);
+  font-size: 16px;
+  padding: 12px;
+}
+
+.score-period {
+  display: flex;
+  padding: 4px;
+  margin-top: 16px;
+  border-radius: 16px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+
+.score-period button {
+  flex: 1;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  border-radius: 12px;
+  font: inherit;
+  font-weight: 700;
+  min-height: 44px;
+}
+
+.score-period [aria-pressed="true"] {
+  background: var(--orange);
+  color: #141216;
+}
+
+#score-status {
+  margin: 14px 4px 0;
+  line-height: 1.4;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.leaderboard-list progress {
+  display: block;
+  width: 100%;
+  height: 7px;
+  margin-top: 7px;
+  accent-color: var(--orange);
+}
+
 .leaderboard-list {
   margin: 14px 0 0;
   padding: 0;
@@ -2525,19 +2593,19 @@ svg {
   font-size: 15px;
 }
 
-.leaderboard-list li:first-child .rank-pill {
+.leaderboard-list li[data-place="1"] .rank-pill {
   background: linear-gradient(135deg, #ffd700 0%, #ff8c00 100%);
   color: #15100c;
   border-color: rgba(255, 215, 0, 0.3);
 }
 
-.leaderboard-list li:nth-child(2) .rank-pill {
+.leaderboard-list li[data-place="2"] .rank-pill {
   background: linear-gradient(135deg, #c0c0c0 0%, #888 100%);
   color: #fff;
   border-color: rgba(192, 192, 192, 0.3);
 }
 
-.leaderboard-list li:nth-child(3) .rank-pill {
+.leaderboard-list li[data-place="3"] .rank-pill {
   background: linear-gradient(135deg, #cd7f32 0%, #8b4513 100%);
   color: #fff;
   border-color: rgba(205, 127, 50, 0.3);

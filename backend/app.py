@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from threading import Lock
 import secrets
 from typing import Any
 
@@ -35,6 +36,7 @@ except ImportError:  # pragma: no cover - optional for prototype.
 DATA_DIR = Path(__file__).resolve().parent / "data"
 GROUPS_PATH = DATA_DIR / "groups.json"
 CHECKINS_PATH = DATA_DIR / "checkins.json"
+CHECKINS_LOCK = Lock()
 MEMBERS_PATH = DATA_DIR / "members.json"
 PROFILES_PATH = DATA_DIR / "profiles.json"
 INVITES_PATH = DATA_DIR / "invites.json"
@@ -166,10 +168,11 @@ def delete_group(group_id: str) -> dict[str, Any]:
         del members[group_id]
         _write_json(MEMBERS_PATH, members)
 
-    checkins = _read_json(CHECKINS_PATH, default={})
-    if isinstance(checkins, dict) and group_id in checkins:
-        del checkins[group_id]
-        _write_json(CHECKINS_PATH, checkins)
+    with CHECKINS_LOCK:
+        checkins = _read_json(CHECKINS_PATH, default={})
+        if isinstance(checkins, dict) and group_id in checkins:
+            del checkins[group_id]
+            _write_json(CHECKINS_PATH, checkins)
 
     invites = _read_json(INVITES_PATH, default={})
     if isinstance(invites, dict):
@@ -207,9 +210,9 @@ def _bucket_date(raw: str) -> str:
 
 
 @app.get("/api/checkins/{group_id}/today")
-def list_today_checkins(group_id: str) -> dict[str, Any]:
+def list_today_checkins(group_id: str, day: str = "") -> dict[str, Any]:
     checkins = _read_json(CHECKINS_PATH, default={})
-    today = _bucket_date("")
+    today = _bucket_date(day)
     group_bucket = checkins.get(group_id, {})
     today_bucket = group_bucket.get(today, {})
     users = list(today_bucket.values()) if isinstance(today_bucket, dict) else []
@@ -218,6 +221,11 @@ def list_today_checkins(group_id: str) -> dict[str, Any]:
 
 @app.post("/api/checkins")
 def upsert_checkin(payload: CheckinPayload) -> dict[str, Any]:
+    with CHECKINS_LOCK:
+        return _save_checkin(payload)
+
+
+def _save_checkin(payload: CheckinPayload) -> dict[str, Any]:
     checkins = _read_json(CHECKINS_PATH, default={})
     bucket = _bucket_date(payload.date)
     group_bucket = checkins.setdefault(payload.group_id, {})
@@ -233,6 +241,9 @@ def upsert_checkin(payload: CheckinPayload) -> dict[str, Any]:
         "checks_total": payload.checks_total,
         "verified": bool(payload.verified),
     }
+    previous = day_bucket.get(payload.user_id)
+    if previous and previous["checks_completed"] > record["checks_completed"]:
+        return {"checkin": previous}
     day_bucket[payload.user_id] = record
     _write_json(CHECKINS_PATH, checkins)
     return {"checkin": record}

@@ -30,6 +30,12 @@ The app persists user + group configuration in `localStorage` under `pressure.mv
 - Group creation updates the stored config and propagates to Home/Group/Create screens.
 - Invite links now include a compact, self-contained group snapshot (`?join=...&g=...`) so teammates can join even without a backend.
 
+## Team scores
+
+On GitHub Pages, join the same group using the full invitation link. After finishing an exercise, go to Rank → Vandaag → Deel mijn stand. Send the copied link privately. Friends can open it in the browser they joined with or paste it into the day board. Updates require a new link. The fragment contains the display name, group ID, day, a random daily score ID and the exercise count. Links are self-reported, can be edited and never affect billing, personal workout credit or total points.
+
+With the prototype API configured, the group and day board refresh every 15 seconds while visible. Run a single backend process on a trusted test network only. The JSON prototype has no production authentication or access control. For the two-browser integration test, point PRESSURE_TEST_API at a disposable local API with the test site's origin allowed, then run `npx playwright test tests/team.spec.mjs`.
+
 ## Local fallback assets
 
 Real-photo fallback assets are stored in `assets/` and are sourced from Pexels while Nano Banana image generation is quota-blocked:

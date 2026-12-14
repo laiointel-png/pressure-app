@@ -325,10 +325,11 @@
 	            <div class="hero-copy">
 	              <span class="section-label">Groepsstatus</span>
 	              <h1 id="group-hero-title">Jij bent als eerste aan zet</h1>
-	              <p>Deel de uitnodiging met je team. Gebruik de volledige link als je zonder account traint.</p>
+	              <p>Deel eerst de groepslink. Kijk daarna bij de dagstand hoe ver iedereen is.</p>
 	            </div>
 	            <div class="hero-actions">
 	              <button class="primary-button" id="invite-team" type="button">Uitnodigingslink kopiëren</button>
+              <button class="secondary-button" id="group-scores" type="button">Bekijk de dagstand</button>
               <button class="secondary-button" id="send-reminder" type="button">Kopieer herinnering</button>
 	              <button class="secondary-button" id="sync-group-backend" type="button">
 	                Sync naar backend
@@ -521,7 +522,7 @@
             </button>
             <div>
               <strong>Ranglijst</strong>
-              <span>Alle trainingen</span>
+              <span>Groepsscores</span>
             </div>
             <button class="icon-button" id="rank-info" type="button" aria-label="Rank uitleg">
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -534,13 +535,29 @@
 
           <section class="hero-card rank-hero">
             <div class="hero-copy">
-              <span class="section-label">Jouw groep</span>
-              <h1 id="rank-title">Ranglijst</h1>
-              <p>Vier oefeningen afgerond? Dat levert 4 punten op. Voor een geregistreerde gemiste training gaan er 10 punten af.</p>
+              <span class="section-label" id="rank-group">Jouw groep</span>
+              <h1 id="rank-title">Dagstand</h1>
+              <p id="rank-description"></p>
+            </div>
+            <div class="score-actions" id="score-actions">
+              <button class="primary-button" type="button" id="share-score">Deel mijn stand</button>
+              <details id="score-import">
+                <summary>Scorelink van een vriend plakken</summary>
+                <form id="score-form">
+                  <label for="score-link">Scorelink</label>
+                  <input id="score-link" type="url" required autocomplete="off" placeholder="https://…" />
+                  <button class="secondary-button" type="submit">Bekijk score</button>
+                </form>
+              </details>
             </div>
           </section>
 
-          <ol class="leaderboard-list" id="leaderboard-list" aria-label="Leaderboard" role="list"></ol>
+          <div class="score-period" role="group" aria-label="Periode ranglijst">
+            <button type="button" id="rank-day" aria-pressed="true">Vandaag</button>
+            <button type="button" id="rank-total" aria-pressed="false">Totaal</button>
+          </div>
+          <p id="score-status" role="status"></p>
+          <ol class="leaderboard-list" id="leaderboard-list" aria-label="Ranglijst"></ol>
         </section>
 
         <section class="screen" id="screen-profile" aria-labelledby="profile-title" tabindex="-1">
@@ -863,7 +880,8 @@
                 <strong id="success-fee">EUR 0</strong>
               </article>
             </div>
-            <button class="primary-button" id="success-rank" type="button">Bekijk rank</button>
+            <button class="primary-button" id="success-rank" type="button">Bekijk de dagstand</button>
+            <button class="secondary-button hidden" id="success-share" type="button">Deel mijn stand · 4/4</button>
             <button class="secondary-button" id="success-back" type="button">Terug naar vandaag</button>
           </section>
         </section>
@@ -913,6 +931,7 @@
             <h2 id="sheet-title">Actie uitgevoerd</h2>
             <div id="movement-example" hidden></div>
             <p id="sheet-message">Je actie is verwerkt.</p>
+            <input id="score-copy" type="text" readonly hidden aria-label="Kopieer deze scorelink" />
             <button class="primary-button" id="sheet-primary" type="button">Ok</button>
             <button class="text-button" id="sheet-secondary" type="button">Sluiten</button>
           </div>

@@ -525,6 +525,7 @@ function setActiveGroup(groupId, { announce = true } = {}) {
   updateInvitePreview();
   updateHome();
   updateCamera();
+  refreshScoreViews();
   if (announce) {
     showSheet({
       label: "Groep",
@@ -966,7 +967,11 @@ function formatShortTime(value) {
 
 function syncGroupSyncPill() {
   if (!state.apiBase) {
-    setGroupSyncStatus("neutral", "Local");
+    setGroupSyncStatus("neutral", "Lokaal");
+    return;
+  }
+  if (remoteScores?.scope === scoreScope()) {
+    setGroupSyncStatus(remoteScores.failed ? "bad" : "ok", remoteScores.failed ? "Offline" : "Stand " + formatShortTime(remoteScores.at));
     return;
   }
   const last = Math.max(state.lastBackendSyncAt || 0, state.lastBackendGroupSaveAt || 0, state.lastBackendCheckinAt || 0);
@@ -1210,6 +1215,8 @@ function closeSheet() {
   const example = document.querySelector("#movement-example");
   example.hidden = true;
   example.replaceChildren();
+  document.querySelector("#score-copy").hidden = true;
+  document.querySelector("#score-copy").value = "";
   document.querySelector("#sheet-secondary").hidden = false;
   sheet.classList.remove("open");
   sheet.setAttribute("aria-hidden", "true");
@@ -1222,6 +1229,7 @@ function closeSheet() {
 }
 
 function resetToLocalSetup() {
+  saveModel({ scoreBook: null });
   state.user = { ...state.user, name: "Jij", email: "", initial: "Y" };
   state.group = { ...state.group, name: "Jouw Pressure Team", deadline: "22:00", feeLabel: "EUR 10", membersCount: 1 };
   state.groups = {};
@@ -1438,10 +1446,16 @@ function showScreen(name) {
   if (name === "billing") bootstrapBillingScreen();
   if (name === "billing") syncLedgerFromBackend({ silent: true });
   if (name === "create") syncCreateScreenUI();
-  if (name === "rank") renderLeaderboard();
+  if (name === "rank") {
+    rankPeriod = "day";
+    loadWorkout();
+    renderLeaderboard();
+    void syncCheckinsFromBackend();
+  }
   if (name === "group") {
+    loadWorkout();
     syncInviteLinkUI();
-    renderMemberList([]);
+    renderMemberList();
     syncGroupSyncPill();
     syncCheckinsFromBackend({ silent: true });
   }
@@ -1783,8 +1797,8 @@ function renderGroupSelector() {
       button.setAttribute("aria-pressed", active ? "true" : "false");
       button.innerHTML = `
         <span>
-          <strong>${group.name}</strong>
-          <small>Deadline ${group.deadline} · Fee ${group.feeLabel}</small>
+          <strong>${escapeHtml(group.name)}</strong>
+          <small>Deadline ${escapeHtml(group.deadline)} · Fee ${escapeHtml(group.feeLabel)}</small>
         </span>
         <em>${active ? "Actief" : "Kies"}</em>
       `;
@@ -1888,6 +1902,138 @@ function persistCoreState() {
   });
 }
 
+let rankPeriod = "day";
+let remoteScores = null;
+let pendingRefresh = null;
+
+function checkinDate() {
+  return localDay().split("-").map(part => part.padStart(2, "0")).join("-");
+}
+
+function scoreScope() {
+  return JSON.stringify([state.apiBase, state.group.id, state.user.id, localDay()]);
+}
+
+function localScoreKey() {
+  return JSON.stringify([state.group.id, state.user.id]);
+}
+
+function readScoreBook() {
+  const saved = loadModel()?.scoreBook;
+  return saved?.day === localDay() ? saved : { day: localDay(), groups: {} };
+}
+
+function dailyCheckins() {
+  if (state.apiBase) return remoteScores?.scope === scoreScope() ? remoteScores.rows : [];
+  return readScoreBook().groups[localScoreKey()] || [];
+}
+
+function shareScore() {
+  loadWorkout();
+  if (state.apiBase || !state.todayChecks) {
+    renderLeaderboard();
+    return;
+  }
+  const book = readScoreBook();
+  const key = localScoreKey();
+  book.ids ||= {};
+  book.ids[key] ||= newId("score");
+  saveModel({ scoreBook: book });
+  if (readScoreBook().ids?.[key] !== book.ids[key]) {
+    return showSheet({ title: "Delen lukt niet", message: "Controleer of je browser gegevens mag opslaan." });
+  }
+  const name = Array.from(state.user.name.trim()).slice(0, 40).join("") || "Jij";
+  const url = new URL(location.pathname, location.origin);
+  url.hash = "rank?score=" + encodeInvitePayload({
+    v: 1, group: state.group.id, day: book.day, id: book.ids[key], name, checks: state.todayChecks,
+  });
+  const link = url.toString();
+  if (url.hash.length > "#rank?score=".length + 512) {
+    return showSheet({ title: "Scorelink te lang", message: "Gebruik een kortere profielnaam om je stand te delen." });
+  }
+  showSheet({
+    label: "Dagstand delen",
+    title: `${name} · ${state.todayChecks}/4`,
+    message: "Iedereen met de link kan je naam, groeps-ID en dagscore lezen. Deel hem in je groepschat. De link bevat geen camerabeelden.",
+    primary: "Kopieer scorelink",
+    secondary: "Annuleren",
+    onPrimary: async () => {
+      const copied = await copyToClipboard(link);
+      showSheet({
+        label: "Dagstand",
+        title: copied ? "Scorelink gekopieerd" : "Kopieer je scorelink",
+        message: copied ? "Plak de link in je groepschat. Deel na je volgende oefening een nieuwe link." : "Selecteer de link en kopieer hem naar je groepschat.",
+      });
+      if (!copied) {
+        const input = document.querySelector("#score-copy");
+        input.hidden = false;
+        input.value = link;
+        input.focus();
+        input.select();
+      }
+    },
+  });
+}
+
+function scoreNotice(message) {
+  showSheet({ label: "Dagstand", title: "Score niet toegevoegd", message });
+}
+
+function previewScore(encoded) {
+  const score = decodeInvitePayload(encoded);
+  if (!score || typeof score.name !== "string" || !score.name.trim() || Array.from(score.name).length > 40 ||
+      typeof score.id !== "string" || !/^score_[a-z0-9_-]{10,64}$/i.test(score.id) ||
+      !Number.isInteger(score.checks) || score.checks < 1 || score.checks > exercises.length) {
+    return scoreNotice("Gebruik een volledige scorelink uit Pressure.");
+  }
+  if (score.day !== localDay()) return scoreNotice("Deze score is niet van vandaag. Vraag een nieuwe link.");
+  if (!state.onboardingComplete || score.group !== state.group.id) {
+    return scoreNotice("Open eerst de juiste groep via de groepslink. Open daarna de scorelink opnieuw.");
+  }
+  if (state.apiBase) return scoreNotice("Deze groep gebruikt de scores van de gekoppelde server.");
+  const scope = scoreScope();
+  const key = localScoreKey();
+  if (readScoreBook().ids?.[key] === score.id) return scoreNotice("Je eigen stand staat al op de ranglijst.");
+  showSheet({
+    label: "Gedeelde score",
+    title: `${score.name} · ${score.checks}/4`,
+    message: `Toevoegen aan de dagstand van ${state.group.name}? Deze score is door een vriend gedeeld en niet gecontroleerd.`,
+    primary: "Score toevoegen",
+    secondary: "Annuleren",
+    onPrimary: () => {
+      if (scope !== scoreScope()) return scoreNotice("De dag of de actieve groep is veranderd.");
+      const book = readScoreBook();
+      const scores = book.groups[key] ||= [];
+      const previous = scores.find(item => item.userId === score.id);
+      if (previous?.checksCompleted >= score.checks) return scoreNotice("Je hebt al dezelfde of een hogere score.");
+      if (previous) scores.splice(scores.indexOf(previous), 1);
+      scores.push({ userId: score.id, displayName: score.name.trim(), checksCompleted: score.checks, shared: true });
+      saveModel({ scoreBook: book });
+      if (!dailyCheckins().some(item => item.userId === score.id && item.checksCompleted === score.checks)) {
+        return scoreNotice("Opslaan is niet gelukt. Controleer de opslagruimte van je browser.");
+      }
+      document.querySelector("#score-form").reset();
+      document.querySelector("#score-import").open = false;
+      showScreen("rank");
+      setLiveStatus(`Score van ${score.name} toegevoegd.`);
+    },
+  });
+}
+
+function openScoreRoute() {
+  const { screen, params } = parseHashRoute();
+  if (screen !== "rank" || !params.has("score")) return false;
+  if (isSheetOpen()) closeSheet();
+  history.replaceState(null, "", location.pathname + (state.onboardingComplete ? "#rank" : "#onboard"));
+  if (state.onboardingComplete) {
+    showScreen("rank");
+  } else {
+    enterOnboarding();
+  }
+  previewScore(params.get("score"));
+  return true;
+}
+
 const seedRoster = [];
 
 function memberTone(member) {
@@ -1900,13 +2046,12 @@ function memberTone(member) {
 function memberStatusLabel(member) {
   if (member.checksCompleted >= exercises.length) return "Klaar";
   if (member.userId === state.user.id) return "Nu";
-  if (member.checksCompleted === 0) return "Risico";
-  return "Wacht";
+  if (member.checksCompleted === 0) return "Nog niet";
+  return "Bezig";
 }
 
 function memberSubtitle(member) {
-  if (member.checksCompleted >= exercises.length) return "4/4 klaar";
-  return `${Math.max(0, member.checksCompleted)}/4 klaar`;
+  return `${member.checksCompleted}/4 klaar${member.shared ? " · via link" : ""}`;
 }
 
 function buildRoster(checkins = []) {
@@ -1934,7 +2079,8 @@ function buildRoster(checkins = []) {
   checkins.forEach((raw) => {
     const userId = String(raw?.user_id || raw?.userId || "").trim();
     if (!userId) return;
-    const checksCompleted = Number(raw?.checks_completed ?? raw?.checksCompleted ?? 0) || 0;
+    const checksCompleted = Number(raw?.checks_completed ?? raw?.checksCompleted ?? 0);
+    if (!Number.isInteger(checksCompleted) || checksCompleted < 0 || checksCompleted > exercises.length) return;
     const displayName = String(raw?.display_name || raw?.displayName || byId.get(userId)?.displayName || "Lid");
     const initial = String(raw?.initial || byId.get(userId)?.initial || initialFromName(displayName));
     const existing = byId.get(userId);
@@ -1943,7 +2089,7 @@ function buildRoster(checkins = []) {
       displayName,
       initial,
       checksCompleted,
-      verified: Boolean(raw?.verified),
+      shared: !state.apiBase && raw.shared === true,
     };
     byId.set(userId, existing ? { ...existing, ...next } : next);
   });
@@ -1955,11 +2101,20 @@ function buildRoster(checkins = []) {
   });
 }
 
-function renderMemberList(checkins = []) {
+function renderMemberList() {
   const container = document.querySelector("#member-list");
   if (!container) return;
 
-  const roster = buildRoster(checkins);
+  const roster = buildRoster(dailyCheckins().filter(row => row.user_id !== state.user.id));
+  const offline = state.apiBase && remoteScores?.scope === scoreScope() && remoteScores.failed;
+  if (state.apiBase) {
+    const message = offline ? "Offline · laatst bekende stand" : "De dagstand ververst elke 15 seconden.";
+    if (document.querySelector("#group-backend-status").textContent !== message) setGroupBackendStatus(message);
+  }
+  setText("#group-subtitle", `${roster.length} ${roster.length === 1 ? "lid" : "leden"} · vóór ${state.group.deadline}`);
+  const signature = JSON.stringify([state.group.id, state.user.id, roster]);
+  if (container.dataset.snapshot === signature) return;
+  container.dataset.snapshot = signature;
   container.setAttribute("role", "list");
   container.replaceChildren(
     ...roster.map((member) => {
@@ -1969,9 +2124,9 @@ function renderMemberList(checkins = []) {
       row.setAttribute("role", "listitem");
       const avatarClass = tone === "warning" ? "avatar danger" : "avatar";
       row.innerHTML = `
-        <div class="${avatarClass}">${member.initial || "Y"}</div>
+        <div class="${avatarClass}">${escapeHtml(member.initial || "Y")}</div>
         <div>
-          <strong>${member.userId === state.user.id ? "Jij" : member.displayName}</strong>
+          <strong>${member.userId === state.user.id ? "Jij" : escapeHtml(member.displayName)}</strong>
           <span>${memberSubtitle(member)}</span>
         </div>
         <em>${memberStatusLabel(member)}</em>
@@ -1981,18 +2136,20 @@ function renderMemberList(checkins = []) {
   );
 
   const remaining = roster.filter((member) => member.checksCompleted < exercises.length).length;
-  document.querySelector("#send-reminder").classList.toggle("hidden", roster.length < 2 || !remaining);
+  const waiting = roster.some(member => member.userId !== state.user.id && member.checksCompleted < exercises.length);
+  document.querySelector("#send-reminder").classList.toggle("hidden", !waiting);
   if (roster.length <= 1) {
     setText("#group-hero-title", remaining ? "Jij bent aan zet" : "Je check is klaar");
     return;
   }
-  setText("#group-hero-title", remaining === 1 ? "1 iemand moet nog checken" : `${remaining} mensen moeten nog checken`);
+  setText("#group-hero-title", !remaining ? "Iedereen is klaar!" : remaining === 1 ? "Nog één te gaan" : `${remaining} mensen trainen nog`);
 }
 
 async function upsertCheckinToBackend({ silent = true } = {}) {
   if (!state.apiBase) return false;
   try {
     await api.post("/api/checkins", {
+      date: checkinDate(),
       group_id: state.group.id,
       user_id: state.user.id,
       display_name: state.user.name || "Jij",
@@ -2199,25 +2356,52 @@ function scheduleProfileSave() {
 
 async function syncCheckinsFromBackend({ silent = true } = {}) {
   if (!state.apiBase) return [];
-  try {
-    const payload = await api.get(`/api/checkins/${encodeURIComponent(state.group.id)}/today`);
-    const checkins = Array.isArray(payload?.checkins) ? payload.checkins : [];
-    state.lastBackendSyncAt = Date.now();
-    persistCoreState();
-    syncGroupSyncPill();
-    renderMemberList(checkins);
-    return checkins;
-  } catch {
-    if (!silent) {
-      showSheet({
-        label: "Sync",
-        title: "Check-ins sync mislukt",
-        message: "Backend niet bereikbaar of CORS blokkeert `/api/checkins/...`. De lokale groepslijst blijft zichtbaar.",
-      });
+  const scope = scoreScope();
+  if (pendingRefresh?.scope === scope) return pendingRefresh.promise;
+  const groupId = state.group.id;
+  const date = checkinDate();
+  const request = async () => {
+    try {
+      const payload = await api.request(`/api/checkins/${encodeURIComponent(groupId)}/today?day=${date}`, { cache: "no-store" });
+      if (scope !== scoreScope()) return [];
+      if (payload?.group_id !== groupId || payload.date !== date || !Array.isArray(payload.checkins)) {
+        throw new Error("invalid_daily_scores");
+      }
+      const rows = payload.checkins.filter(row => row?.group_id === groupId && row.date === date);
+      remoteScores = { scope, rows, at: Date.now() };
+    } catch {
+      if (scope !== scoreScope()) return [];
+      remoteScores = { scope, rows: dailyCheckins(), failed: true };
+      if (!silent) scoreNotice("De server is niet bereikbaar. Probeer het later opnieuw.");
     }
-    renderMemberList([]);
-    return [];
+    syncGroupSyncPill();
+    refreshScoreViews();
+    return remoteScores.failed ? [] : remoteScores.rows;
+  };
+  const promise = request();
+  pendingRefresh = { scope, promise };
+  try {
+    return await promise;
+  } finally {
+    if (pendingRefresh?.promise === promise) pendingRefresh = null;
   }
+}
+
+function refreshScoreViews() {
+  setText("#home-rank", currentUserRankLabel());
+  if (screens.group.classList.contains("active")) renderMemberList();
+  if (screens.rank.classList.contains("active")) renderLeaderboard();
+}
+
+function refreshVisibleScores() {
+  if (document.hidden || !state.onboardingComplete || isSheetOpen()) return;
+  const viewingScores = screens.rank.classList.contains("active") || screens.group.classList.contains("active");
+  if (!viewingScores && !screens.home.classList.contains("active")) return;
+  if (workout.day !== localDay()) {
+    updateHome();
+    refreshScoreViews();
+  }
+  if (viewingScores && state.apiBase) void syncCheckinsFromBackend();
 }
 
 function syncSuccessScreen() {
@@ -2228,6 +2412,8 @@ function syncSuccessScreen() {
   const streak = document.querySelector("#success-streak");
 
   const kind = state.successKind || "workout";
+  document.querySelector("#success-share").classList.toggle("hidden",
+    kind !== "workout" || Boolean(state.apiBase) || state.todayChecks !== exercises.length);
   if (kind === "pass") {
     if (label) label.textContent = "Pressure Pass";
     if (title) title.textContent = "Checkout gelukt";
@@ -2459,6 +2645,13 @@ function deleteGroupLocal(groupId) {
   const id = String(groupId || "").trim();
   if (!id) return false;
 
+  const book = readScoreBook();
+  for (const key of Object.keys({ ...book.groups, ...book.ids })) {
+    if (JSON.parse(key)[0] !== id) continue;
+    delete book.groups[key];
+    if (book.ids) delete book.ids[key];
+  }
+  saveModel({ scoreBook: book });
   if (state.groups?.[id]) delete state.groups[id];
   if (state.membersByGroup?.[id]) delete state.membersByGroup[id];
 
@@ -3018,7 +3211,7 @@ async function acceptCurrentExercise() {
     updateHome();
     updateCamera();
     showScreen("home");
-    renderMemberList([]);
+    renderMemberList();
     void upsertCheckinToBackend({ silent: true });
     showSheet({
       label: "Oefening klaar",
@@ -3040,7 +3233,7 @@ async function acceptCurrentExercise() {
   addFeedItem("Je hebt 4/4 gehaald", "Training afgerond", "good");
   updateHome();
   updateCamera();
-  renderMemberList([]);
+  renderMemberList();
   void upsertCheckinToBackend({ silent: true });
   state.successKind = "workout";
   showScreen("success");
@@ -3396,50 +3589,73 @@ function leaderboardStatsForMember(member) {
   return { userId, displayName, workouts, misses, points };
 }
 
-function rankedMembers() {
-  return buildRoster([]).map(leaderboardStatsForMember)
-    .filter((member) => member.userId)
-    .sort((first, second) => second.points - first.points || second.workouts - first.workouts ||
-      first.displayName.localeCompare(second.displayName));
+function rankedMembers(period = "day") {
+  const members = buildRoster(period === "day" ? dailyCheckins().filter(row => row.user_id !== state.user.id) : []);
+  const rows = members.map(member => {
+    if (period === "day") return { ...member, score: member.checksCompleted };
+    const stats = leaderboardStatsForMember(member);
+    return { ...stats, score: stats.points };
+  });
+  rows.sort((first, second) => second.score - first.score || first.displayName.localeCompare(second.displayName, "nl"));
+  rows.forEach((row, index) => {
+    row.place = index && row.score === rows[index - 1].score ? rows[index - 1].place : index + 1;
+  });
+  return rows;
 }
 
 function currentUserRankLabel() {
   const ranking = rankedMembers();
-  const index = ranking.findIndex((member) => member.userId === state.user.id);
-  return index < 0 || ranking.length < 2 ? "—" : `#${index + 1}`;
+  const self = ranking.find(member => member.userId === state.user.id);
+  return !self || ranking.length < 2 ? "—" : `#${self.place}`;
 }
 
 function renderLeaderboard() {
+  const daily = rankPeriod === "day";
+  const stats = rankedMembers(rankPeriod);
+  const local = !state.apiBase;
+  const team = stats.length > 1;
+  setText("#rank-group", state.group.name);
+  setText("#rank-title", daily ? "Dagstand" : "Totaalpunten");
+  setText("#rank-description", !daily ? "Alleen de trainingen en gemiste dagen op dit apparaat tellen mee. Gedeelde dagscores staan onder Vandaag."
+    : local ? "Stuur je scorelink in de groepschat en open die van je vrienden. Deel een nieuwe link als je verder bent."
+    : "Elke afgeronde oefening telt mee. De stand wordt elke 15 seconden opgehaald.");
+  document.querySelector("#rank-day").setAttribute("aria-pressed", String(daily));
+  document.querySelector("#rank-total").setAttribute("aria-pressed", String(!daily));
+  document.querySelector("#score-actions").hidden = !daily || !local;
+  const share = document.querySelector("#share-score");
+  share.disabled = !state.todayChecks;
+  share.textContent = state.todayChecks ? `Deel mijn stand · ${state.todayChecks}/4` : "Delen na je eerste oefening";
+  const complete = stats.filter(item => item.score === exercises.length).length;
+  const summary = team ? `${complete} van ${stats.length} klaar` : "Alleen jij staat op de lijst";
+  const sync = remoteScores?.scope === scoreScope() ? remoteScores : null;
+  const message = !daily ? "Persoonlijk overzicht · op dit apparaat"
+    : local ? `${summary} · geen live koppeling`
+    : sync?.failed ? "Geen verbinding. Je ziet de laatst bekende stand."
+    : sync ? `${summary} · bijgewerkt om ${formatShortTime(sync.at)}` : "Stand ophalen…";
+  const status = document.querySelector("#score-status");
+  if (status.textContent !== message) status.textContent = message;
   const list = document.querySelector("#leaderboard-list");
-  if (!list) return;
-  list.innerHTML = "";
-  const stats = rankedMembers();
-  if (!stats.length) {
-    const empty = document.createElement("li");
-    empty.className = "weak-row";
-    empty.innerHTML = `<div><strong>Nog geen leaderboard</strong><span>Maak een group of voeg leden toe.</span></div><em>—</em>`;
-    list.appendChild(empty);
-    return;
-  }
-
-  stats.forEach((item, index) => {
+  const snapshot = JSON.stringify([rankPeriod, state.user.id, stats]);
+  if (list.dataset.snapshot === snapshot) return;
+  list.dataset.snapshot = snapshot;
+  list.replaceChildren(...stats.map(item => {
     const row = document.createElement("li");
-    if (item.userId === state.user.id) row.classList.add("current-user");
-    if (stats.length > 1 && index === stats.length - 1) row.classList.add("weak-row");
-    const subtitle = `${item.workouts} ${item.workouts === 1 ? "training" : "trainingen"} · ${item.misses} gemist`;
+    const self = item.userId === state.user.id;
+    row.classList.toggle("current-user", self);
+    row.dataset.place = item.place;
+    const label = daily ? `${item.score}/4` : (item.score >= 0 ? "+" : "") + item.score;
+    const subtitle = daily ? (item.shared ? "Gedeeld via link" : item.score === 4 ? "Klaar" : item.score ? "Bezig" : "Nog geen score")
+      : `${item.workouts} ${item.workouts === 1 ? "training" : "trainingen"} · ${item.misses} gemist`;
     row.innerHTML = `
-      <span class="rank-pill">${index + 1}</span>
+      <span class="rank-pill">${item.place}</span>
       <div>
-        <strong>${escapeHtml(item.displayName)}</strong>
-        <span>${escapeHtml(subtitle)}</span>
+        <strong>${escapeHtml(item.displayName)}${self && item.displayName !== "Jij" ? " (jij)" : ""}</strong>
+        <span>${subtitle}</span>
+        ${daily ? `<progress max="4" value="${item.score}" aria-label="Afgeronde oefeningen"></progress>` : ""}
       </div>
-      <em>${item.points >= 0 ? `+${item.points}` : String(item.points)}</em>
-    `;
-    list.appendChild(row);
-  });
-
-  const userLine = stats.find((item) => item.userId === state.user.id);
-  if (userLine) setText("#rank-user-status", `${userLine.workouts} workouts, ${userLine.misses} misses`);
+      <em>${label}</em>`;
+    return row;
+  }));
 }
 
 function escapeHtml(value) {
@@ -3824,7 +4040,8 @@ function syncGroupBackendButtonState() {
     hasApi ? "Sync groep en leden naar backend" : "Sync naar backend (zet eerst een API base in onboarding)",
   );
   button.classList.toggle("hidden", !hasApi);
-  if (!hasApi) setGroupBackendStatus("Je gegevens staan op dit apparaat.");
+  document.querySelector("#group-sync").classList.toggle("hidden", !hasApi);
+  if (!hasApi) setGroupBackendStatus("Scores deel je zelf via de dagstand.");
 }
 
 async function pushCurrentGroupToBackend({ silent = false } = {}) {
@@ -4287,7 +4504,7 @@ document.querySelector("#home-rank-action").addEventListener("click", () => show
 document.querySelector("#home-penalty-action").addEventListener("click", () => {
   showSheet({
     label: "Regels",
-    title: "Mis je, dan ziet de groep het",
+    title: "Jullie afspraak",
     message: document.querySelector("#penalty-home-copy").textContent,
     primary: "Open betaalmodel",
     onPrimary: () => showScreen("billing"),
@@ -4344,11 +4561,36 @@ document.querySelector("#edit-rules").addEventListener("click", () => {
   document.querySelector("#group-edit-current").click();
 });
 
+document.querySelector("#group-scores").addEventListener("click", () => showScreen("rank"));
+document.querySelector("#share-score").addEventListener("click", shareScore);
+document.querySelector("#success-share").addEventListener("click", shareScore);
+document.querySelector("#score-form").addEventListener("submit", event => {
+  event.preventDefault();
+  const input = document.querySelector("#score-link");
+  let url;
+  try {
+    url = new URL(input.value);
+  } catch {
+    return scoreNotice("Gebruik een volledige scorelink uit Pressure.");
+  }
+  const route = parseHashRoute(url.hash);
+  if (url.origin !== location.origin || url.pathname !== location.pathname || route.screen !== "rank") {
+    return scoreNotice("Plak een scorelink van deze Pressure-app.");
+  }
+  previewScore(route.params.get("score"));
+});
+for (const period of ["day", "total"]) {
+  document.querySelector("#rank-" + period).addEventListener("click", () => {
+    rankPeriod = period;
+    renderLeaderboard();
+  });
+}
+
 document.querySelector("#rank-info").addEventListener("click", () => {
   showSheet({
     label: "Rank",
-    title: "Punten zijn simpel",
-    message: "+4 per verified workout. -10 bij miss. Alleen volledige 4/4 workouts tellen mee.",
+    title: "Zo werkt de ranglijst",
+    message: "Vandaag telt elke afgeronde oefening. Bij gelijke scores deel je een plek. Totaal toont de lokaal bekende punten: +4 per training en −10 per geregistreerde gemiste training. Scorelinks tellen alleen voor vandaag.",
   });
 });
 
@@ -4609,7 +4851,7 @@ document.querySelector("#member-add-form")?.addEventListener("submit", async (ev
     upsertGroup({ ...state.group, membersCount: currentGroupMembers().length });
     persistCoreState();
     syncGroupUI();
-    renderMemberList([]);
+    renderMemberList();
 
     if (state.apiBase) {
       await upsertMemberToBackend(member, { silent: true });
@@ -5171,8 +5413,8 @@ document.querySelector("#onboard-form")?.addEventListener("submit", async (event
           await finalize();
           showSheet({
             label: "Invite",
-            title: "Je zit nu in de group",
-            message: `${state.group.name} · Offline invite (zonder backend).`,
+            title: "Je zit in de groep",
+            message: `${state.group.name} · Deel na het trainen je scorelink via de dagstand.`,
           });
           return;
         }
@@ -5246,6 +5488,7 @@ document.querySelectorAll("[data-screen-target]").forEach((button) => {
 
 
 window.addEventListener("hashchange", () => {
+  if (openScoreRoute()) return;
   const { screen } = parseHashRoute();
   if (screen === "onboard") {
     enterOnboarding({ mode: state.onboardingComplete ? "edit" : "setup" });
@@ -5281,7 +5524,7 @@ syncGroupUI();
 syncUserUI();
 syncPaymentModel();
 syncLedgerUI();
-renderMemberList([]);
+renderMemberList();
 updateInvitePreview();
 updateHome();
 updateCamera();
@@ -5290,6 +5533,7 @@ bootstrapBackendSync();
 const stored = loadModel();
 const { screen: initialScreen } = parseHashRoute();
 function bootApp() {
+  if (!invite && openScoreRoute()) return;
   const shouldOnboard = Boolean(invite?.join) || !stored?.onboardingComplete || !stored?.user?.name;
   if (shouldOnboard) {
     enterOnboarding({ mode: "setup", returnTo: "home" });
@@ -5309,6 +5553,8 @@ function bootApp() {
 
 bootApp();
 
+window.setInterval(refreshVisibleScores, 15000);
+document.addEventListener("visibilitychange", refreshVisibleScores);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     if (activeCameraScreen()) {
@@ -5318,6 +5564,6 @@ document.addEventListener("visibilitychange", () => {
   } else if (workout.day !== localDay()) {
     updateHome();
     updateCamera();
-    renderMemberList([]);
+    renderMemberList();
   }
 });
