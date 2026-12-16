@@ -50,7 +50,7 @@
             </div>
             <div>
               <h1 id="onboard-title">Samen trainen.<br><span>Elke dag.</span></h1>
-              <p>Vier oefeningen per dag. Samen houd je het vol.</p>
+              <p>Vier oefeningen per groep, elke dag.</p>
             </div>
           </header>
 
@@ -79,7 +79,7 @@
               </label>
               <label class="choice-row">
                 <input id="onboard-group-mode-join" type="radio" name="onboardGroupMode" value="join" />
-                <span>Meedoen</span>
+                <span>Via link</span>
               </label>
             </fieldset>
             <div id="onboard-create-fields">
@@ -87,7 +87,10 @@
                 <span>Groepsnaam</span>
                 <input id="onboard-group-name" type="text" autocomplete="off" placeholder="Bijv. Team Noord" pattern=".*\S.*" required />
               </label>
-              <div class="onboard-row">
+              <fieldset class="team-picker" id="onboard-theme"><legend>Kleur en icoon</legend></fieldset>
+              <details id="team-rules" class="fold">
+                <summary>Dagafspraak <span id="rules-preview"></span></summary>
+                <div class="onboard-row">
                 <label>
                   <span>Deadline</span>
                   <select id="onboard-deadline" required>
@@ -105,6 +108,7 @@
                   </select>
                 </label>
               </div>
+              </details>
             </div>
             <div id="onboard-join-fields" class="hidden" aria-live="polite">
               <label>
@@ -114,15 +118,19 @@
                   type="text"
                   autocomplete="off"
                   inputmode="text"
-                  placeholder="code_... of https://.../?join=..."
+                  placeholder="Plak je uitnodigingslink"
                   aria-describedby="onboard-group-code-hint"
                 />
-                <small class="field-hint" id="onboard-group-code-hint">Plak de link van je team of vul je groepscode in.</small>
+                <small class="field-hint" id="onboard-group-code-hint">Gebruik de volledige link uit je groepschat.</small>
               </label>
-              <button class="secondary-button full-width" id="onboard-preview-group" type="button">Controleer groep</button>
+              <button class="secondary-button full-width" id="onboard-preview-group" type="button">Bekijk de afspraken</button>
             </div>
+            <p class="field-hint" id="storage-note">Je start lokaal. Er wordt niets afgeschreven.</p>
+            <p class="submit-status" id="onboard-submit-status" role="status"></p>
+            <button class="primary-button full-width" id="onboard-submit" type="submit">Groep maken en starten</button>
+            <button class="text-button full-width" id="skip-onboarding" type="button">Eerst zelf proberen</button>
             <details class="connections" id="onboard-connections">
-              <summary>Synchronisatie en account</summary>
+              <summary>Geavanceerde instellingen</summary>
               <div class="connection-fields">
                 <label>
                   <span>Backend API (optioneel)</span>
@@ -182,25 +190,14 @@
                 </small>
               </div>
             </details>
-            <p class="field-hint" id="storage-note">Je start lokaal. Er wordt niets afgeschreven.</p>
-            <p class="submit-status" id="onboard-submit-status" role="status"></p>
-            <button class="primary-button full-width" id="onboard-submit" type="submit">Groep maken</button>
-            <button class="text-button full-width" id="skip-onboarding" type="button">Eerst zelf proberen</button>
           </form>
 	        </section>
 
-        <section class="screen active" id="screen-home" aria-labelledby="home-title" tabindex="-1">
+        <section class="screen active" id="screen-home" aria-labelledby="overview-title" tabindex="-1">
           <header class="app-header">
-            <button class="icon-button" id="menu-button" type="button" aria-label="Open menu">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 7h16" />
-                <path d="M4 12h16" />
-                <path d="M4 17h16" />
-              </svg>
-            </button>
             <div>
               <strong>PRESSURE</strong>
-              <span id="home-group-title">Jouw Pressure Team</span>
+              <span id="dashboard-date"></span>
             </div>
             <button class="icon-button" id="notifications-button" type="button" aria-label="Groepsmeldingen instellen">
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -210,10 +207,30 @@
             </button>
           </header>
 
+          <section class="dashboard" aria-labelledby="overview-title">
+            <h1 id="overview-title">Vandaag</h1>
+            <div class="daily-total" role="status">
+              <strong id="open-total"></strong>
+              <span id="daily-count"></span>
+              <span id="all-progress" aria-hidden="true"></span>
+              <span id="team-completion" class="sr-only"></span>
+            </div>
+            <div class="team-heading">
+              <h2 id="group-selector-title">Mijn groepen</h2>
+              <button id="add-toggle" type="button" aria-expanded="false" aria-controls="add-team">+ Groep</button>
+            </div>
+            <div id="add-team" hidden>
+              <button id="group-selector-new" type="button">Groep maken</button>
+              <button id="join-another" type="button">Meedoen via link</button>
+            </div>
+            <div id="group-selector-list" aria-labelledby="group-selector-title" role="group"></div>
+          </section>
+
           <section class="workout-hero" aria-labelledby="home-title">
+            <strong id="home-group-title" class="team-label"></strong>
             <div>
               <span class="section-label" id="today-label">Vandaag</span>
-              <h1 id="home-title">Jouw training</h1>
+              <h2 id="home-title" tabindex="-1">Jouw training</h2>
               <p id="mission-copy"></p>
               <button type="button" class="example-link" id="home-example" aria-haspopup="dialog">Bekijk voorbeeld</button>
             </div>
@@ -235,20 +252,6 @@
             <div class="exercise-list" id="exercise-list"></div>
           </section>
 
-          <section class="status-strip" aria-label="Belangrijkste status">
-            <article>
-              <span>Deadline</span>
-              <strong id="home-deadline">22:00</strong>
-            </article>
-            <article>
-              <span>Fee</span>
-              <strong id="home-fee">EUR 10</strong>
-            </article>
-            <article>
-              <span>Positie</span>
-              <strong id="home-rank">—</strong>
-            </article>
-          </section>
 
           <section class="quick-actions" aria-label="Snelle acties">
             <button class="quick-action" id="home-group-action" type="button">
@@ -259,7 +262,7 @@
                 </svg>
               </span>
               <strong>Groep</strong>
-              <small>Zie wie nog moet</small>
+              <small>Vóór <span id="home-deadline"></span></small>
             </button>
             <button class="quick-action" id="home-rank-action" type="button">
               <span class="action-icon">
@@ -270,7 +273,7 @@
                 </svg>
               </span>
               <strong>Ranglijst</strong>
-              <small>Stand</small>
+              <small>Positie <span id="home-rank"></span></small>
             </button>
             <button class="quick-action" id="home-penalty-action" type="button">
               <span class="action-icon">
@@ -281,21 +284,14 @@
                 </svg>
               </span>
               <strong>Regels</strong>
-              <small>Bekijk afspraken</small>
+              <small id="home-fee"></small>
             </button>
           </section>
 
-          <section class="content-card penalty-card" aria-labelledby="penalty-home-title">
-            <span class="section-label">Als je mist</span>
-            <h2 id="penalty-home-title">Geen check is geen workout</h2>
-            <p id="penalty-home-copy"></p>
-          </section>
+          <p hidden id="penalty-home-copy"></p>
 
-          <section class="content-card" aria-labelledby="feed-title">
-            <div class="section-title">
-              <span class="section-label">Op dit toestel</span>
-              <h2 id="feed-title">Je activiteit</h2>
-            </div>
+          <details class="fold"><summary>Je activiteit op dit toestel</summary>
+
             <div class="feed-list" id="feed-list">
               <article class="feed-row" data-empty-feed="true">
                 <div class="avatar">P</div>
@@ -306,7 +302,7 @@
                 <small>klaar</small>
               </article>
             </div>
-          </section>
+          </details>
         </section>
 
         <section class="screen" id="screen-group" aria-labelledby="group-title" tabindex="-1">
@@ -317,7 +313,7 @@
               </svg>
             </button>
             <div>
-              <strong id="group-title">Jouw Pressure Team</strong>
+              <strong id="group-title" class="team-label">Jouw Pressure Team</strong>
               <span id="group-subtitle">1 lid, daily check-in</span>
             </div>
             <button class="icon-button" id="invite-button" type="button" aria-label="Uitnodigingslink kopiëren">
@@ -328,6 +324,10 @@
             </button>
           </header>
 
+          <div class="manage-team">
+            <button class="secondary-button" id="group-edit-current" type="button">Groep bewerken</button>
+            <button class="secondary-button" id="switch-team" type="button">Groep wisselen</button>
+          </div>
           <section class="content-card pulse" aria-labelledby="pulse-title">
             <div class="pulse-row">
               <h2 id="pulse-title">Samen trainen</h2>
@@ -345,7 +345,7 @@
                 <p>Vraag om de livelink in jullie groepschat. Open die op dit toestel, dan staat het adres hier al ingevuld.</p>
                 <label for="pulse-url">Liveverbinding van je groep</label>
                 <input type="url" autocomplete="off" id="pulse-url" placeholder="https://…" aria-describedby="pulse-help" />
-                <p id="pulse-help">Gebruik alleen de server van je groepsbeheerder. Je deelt je voornaam, online status en of je traint of klaar bent. Geen camerabeelden.</p>
+                <p id="pulse-help">Je deelt je status alleen met je actieve groep. Wisselen stopt het delen en de meldingen. Gebruik alleen de server van je groepsbeheerder. Je deelt je voornaam, online status en of je traint of klaar bent. Geen camerabeelden.</p>
                 <button class="secondary-button" id="pulse-enable" type="button">Deel mijn status</button>
               </div>
               <div id="pulse-connected" hidden>
@@ -388,6 +388,7 @@
                 <em>Nu</em>
               </article>
             </div>
+            <details class="manual-member"><summary>Handmatig een naam toevoegen</summary>
             <form class="member-add" id="member-add-form" aria-labelledby="member-add-title">
               <div class="section-title row compact">
                 <div>
@@ -412,16 +413,16 @@
               </div>
               <small class="field-hint" id="member-add-hint">Hiermee voeg je een naam toe. Deel de groepslink om iemand uit te nodigen.</small>
             </form>
+            </details>
           </section>
 
 	          <section class="content-card rule-card">
 	            <span class="section-label">Regels</span>
 	            <h2>Jullie afspraken</h2>
 	            <p id="group-rules-copy">Deadline 22:00. Wie niet 4/4 haalt betaalt EUR 10 als platform fee. Winnaars krijgen rank en perks, geen cash-out.</p>
-	            <button class="secondary-button" id="edit-rules" type="button">Regels bewerken</button>
 	          </section>
 
-	          <section class="content-card invite-card" aria-labelledby="group-invite-title">
+	          <details class="fold"><summary>Groepscode en uitnodigingslink</summary>
 	            <div class="section-title row">
 	              <div>
 	                <span class="section-label">Invite</span>
@@ -441,23 +442,12 @@
 	              <button class="secondary-button" id="group-invite-copy" type="button">Kopieer</button>
 	            </div>
 	            <small class="field-hint" id="group-invite-hint">Zonder synchronisatie worden alleen de groepsregels gedeeld.</small>
-	          </section>
+	          </details>
 
-	          <section class="content-card group-selector" aria-labelledby="group-selector-title">
-            <div class="section-title row">
-              <div>
-                <span class="section-label">Jouw groepen</span>
-                <h2 id="group-selector-title">Wissel actieve groep</h2>
-              </div>
-              <span class="small-pill neutral" id="group-sync-pill" aria-label="Sync status">Local</span>
-              <button class="text-button" id="group-sync" type="button">Sync</button>
-            </div>
-            <div class="group-selector-list" id="group-selector-list" role="list"></div>
-            <button class="secondary-button full-width" id="group-edit-current" type="button">Bewerk huidige groep</button>
-            <button class="secondary-button full-width" id="group-selector-new" type="button">Maak nieuwe groep</button>
-          </section>
 
-          <section class="content-card" aria-labelledby="group-backup-title">
+          <details class="fold"><summary>Synchronisatie en back-up</summary>
+            <span class="small-pill neutral" id="group-sync-pill" aria-label="Synchronisatie">Lokaal</span>
+            <button class="text-button" id="group-sync" type="button">Synchroniseren</button>
             <div class="section-title">
               <span class="section-label">Backup</span>
               <h2 id="group-backup-title">Bewaar of herstel je groepen</h2>
@@ -478,7 +468,7 @@
               <button class="secondary-button" id="import-groups" type="button">Import</button>
             </div>
             <small class="field-hint" id="import-groups-hint">Import voegt groepen toe (op id) en zet de actieve groep indien meegeleverd.</small>
-          </section>
+          </details>
         </section>
 
         <section class="screen" id="screen-camera" aria-labelledby="camera-title" tabindex="-1">
@@ -539,6 +529,7 @@
 
           <div class="camera-actions">
             <div class="camera-caption">
+              <span class="team-label"></span>
               <div class="camera-heading">
                 <strong id="camera-exercise-name"></strong>
                 <button class="example-link" id="camera-example" type="button" aria-haspopup="dialog">Voorbeeld</button>
@@ -561,7 +552,7 @@
             </button>
             <div>
               <strong>Ranglijst</strong>
-              <span>Groepsscores</span>
+              <span class="team-label"></span>
             </div>
             <button class="icon-button" id="rank-info" type="button" aria-label="Rank uitleg">
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -574,7 +565,6 @@
 
           <section class="hero-card rank-hero">
             <div class="hero-copy">
-              <span class="section-label" id="rank-group">Jouw groep</span>
               <h1 id="rank-title">Dagstand</h1>
               <p id="rank-description"></p>
             </div>
@@ -608,7 +598,7 @@
             </button>
             <div>
               <strong id="profile-title">Profiel</strong>
-              <span>Training en instellingen</span>
+              <span class="team-label"></span>
             </div>
             <button class="icon-button" id="settings-button" type="button" aria-label="Instellingen">
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -646,10 +636,10 @@
             <span class="section-label">Betaalstatus</span>
             <h2>Betalingen</h2>
             <p>Bekijk de afspraken van je groep en beheer je betaalmethode.</p>
-            <button class="secondary-button" id="payment-button" type="button">Open betaalmodel</button>
+            <button class="secondary-button" id="payment-button" type="button">Bekijk betaalafspraken</button>
           </section>
 
-          <button class="secondary-button full-width" id="profile-open-onboarding" type="button">Profiel en groep bewerken</button>
+          <button class="secondary-button full-width" id="profile-open-onboarding" type="button">Mijn gegevens en groepsafspraken</button>
           <details class="connections profile-connections">
             <summary id="profile-backend-title">Geavanceerde synchronisatie</summary>
             <div class="connection-fields">
@@ -688,9 +678,9 @@
 
           <section class="hero-card billing-hero">
             <div class="hero-copy">
-              <span class="section-label">Aanbevolen voor beta</span>
-              <h1>Geen gokken. Wel echte druk.</h1>
-              <p>We vermijden potten en cashprijzen. Gebruikers betalen voor toegang en spreken vooraf een miss fee af.</p>
+              <span class="team-label"></span>
+              <h1>Jullie betaalafspraken</h1>
+              <p>Bekijk je abonnement en het afgesproken bedrag bij een gemiste training.</p>
             </div>
           </section>
 
@@ -700,8 +690,8 @@
               <strong>EUR 7.99</strong>
             </article>
             <article>
-              <span>Miss fee</span>
-              <strong>EUR 10</strong>
+              <span>Bij missen</span>
+              <strong id="billing-agreement"></strong>
             </article>
             <article>
               <span>Cash-out</span>
@@ -709,7 +699,7 @@
             </article>
           </section>
 
-          <section class="content-card" aria-labelledby="billing-choice-title">
+          <details class="fold"><summary>Waar gaat het geld heen?</summary>
             <div class="section-title">
               <span class="section-label">Waar gaat de fee heen?</span>
               <h2 id="billing-choice-title">Start met het veilige model</h2>
@@ -721,29 +711,30 @@
               </button>
               <button class="model-option locked" type="button" data-model="perks">
                 <strong>Team perks</strong>
-                <span>Later: capped, non-cash credit voor merch/coaching na legal review.</span>
+                <span>Extra’s voor de groep zijn nog niet beschikbaar.</span>
               </button>
               <button class="model-option locked" type="button" data-model="cash">
                 <strong>Cash winnaar</strong>
-                <span>Geblokkeerd tot legal, KYC en payment review klaar zijn.</span>
+                <span>Geldprijzen zijn niet beschikbaar.</span>
               </button>
             </div>
-          </section>
+          </details>
 
 	          <section class="content-card" aria-labelledby="payment-setup-title">
 	            <div class="section-title row">
 	              <div>
-	                <span class="section-label">Stripe setup</span>
-	                <h2 id="payment-setup-title">3 stappen tot echte betaling</h2>
+	                <span class="section-label">Betaalstatus</span>
+	                <h2 id="payment-setup-title">Betaalmethode instellen</h2>
 	              </div>
 	              <span class="small-pill" id="payment-status-pill">Lokaal</span>
 	            </div>
 	            <div class="onboard-row tight">
-	              <button class="secondary-button full-width" id="billing-check-stripe" type="button">Check Stripe</button>
+	              <button class="secondary-button full-width" id="billing-check-stripe" type="button">Controleer verbinding</button>
 	              <span class="small-pill neutral" id="stripe-health-pill" aria-label="Stripe status">Ongetest</span>
 	            </div>
-	            <small class="field-hint" id="stripe-health-hint">Zet een backend API base in onboarding. Live keys zijn geblokkeerd tenzij je allow-live flags zet.</small>
-	            <div class="setup-list">
+	            <p id="stripe-health-hint">Zonder betaalverbinding wordt er niets afgeschreven.</p>
+	            <div id="payment-options" hidden>
+              <div class="setup-list">
 	              <article class="setup-row" id="setup-pass-row">
 	                <span class="step-badge">01</span>
 	                <div>
@@ -761,8 +752,8 @@
               <article class="setup-row" id="setup-webhook-row">
                 <span class="step-badge">03</span>
                 <div>
-                  <strong>Webhook bij miss</strong>
-                  <small>Backend maakt pas een charge wanneer deadline faalt.</small>
+                  <strong>Training gemist</strong>
+                  <small>Na de deadline geldt de afspraak van je groep.</small>
                 </div>
               </article>
             </div>
@@ -770,7 +761,8 @@
 	              <input id="billing-confirm" type="checkbox" />
 	              <span>Ik snap dat dit een Stripe (test) checkout kan openen in een nieuw tabblad.</span>
 	            </label>
-	            <div class="billing-ids" aria-label="Stripe identifiers (optioneel)">
+	            <details class="fold"><summary>Geavanceerde betaalgegevens</summary>
+              <div class="billing-ids" aria-label="Stripe identifiers (optioneel)">
 	              <label>
 	                <span>Stripe customer id (optioneel)</span>
 	                <input id="stripe-customer-id" type="text" inputmode="text" autocomplete="off" placeholder="cus_..." />
@@ -792,23 +784,28 @@
 	              </label>
 	            </div>
               <button class="secondary-button full-width" id="billing-sync-stripe" type="button">Sync Stripe IDs via email</button>
+              </details>
 	            <button class="primary-button full-width" id="setup-payment" type="button">Start Pressure Pass checkout</button>
-              <button class="secondary-button full-width" id="setup-mandate" type="button">Sla payment method op voor miss fees</button>
+              <button class="secondary-button full-width" id="setup-mandate" type="button">Betaalmethode opslaan</button>
             <button class="secondary-button full-width hidden" id="billing-open-portal" type="button">Beheer abonnement (Stripe)</button>
             <small class="field-hint" id="billing-confirm-hint">Zonder backend wordt er niets afgeschreven. Met backend + Stripe test keys start je een veilige checkout.</small>
+            </div>
           </section>
 
 	          <section class="content-card" aria-labelledby="ledger-title">
 	            <div class="section-title row">
 	              <div>
 	                <span class="section-label">Ledger</span>
-	                <h2 id="ledger-title">Transparant voor de groep</h2>
+	                <h2 id="ledger-title">Geschiedenis</h2>
 	              </div>
-	              <div class="ledger-actions">
+	              <details class="ledger-controls">
+                  <summary>Beheer</summary>
+                  <div class="ledger-actions">
 	                <button class="text-button" id="simulate-miss-fee" type="button">Registreer miss</button>
 	                <button class="text-button" id="charge-miss-fee" type="button">Charge backend</button>
 	                <button class="text-button" id="settle-day" type="button">Verwerk misses</button>
 	              </div>
+                </details>
 	            </div>
 	            <div class="ledger-list" id="ledger-list" role="list" aria-live="polite"></div>
           </section>
@@ -823,7 +820,7 @@
             </button>
             <div>
               <strong id="create-title">Groep maken</strong>
-              <span>2 minuten setup</span>
+              <span>Dagelijkse training</span>
             </div>
             <button class="icon-button" id="create-help" type="button" aria-label="Groep maken uitleg">
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -837,20 +834,18 @@
           <section class="hero-card create-hero">
             <div class="hero-copy">
               <span class="section-label">Nieuwe groep</span>
-              <h1>Maak de regels eerst duidelijk.</h1>
-              <p>Naam, checkmoment, vier oefeningen en fee-model staan vast voordat iemand joined.</p>
+              <h1>Met wie train je?</h1>
+              <p>Iedere groep heeft een eigen dagdoel van vier oefeningen.</p>
             </div>
           </section>
 
           <form class="content-card create-form" id="create-group-form">
             <label>
               <span>Groepsnaam</span>
-              <input id="group-name-input" type="text" value="Jouw Pressure Team" autocomplete="off" />
+              <input id="group-name-input" type="text" placeholder="Bijv. Team Noord" required pattern=".*\S.*" autocomplete="off" />
             </label>
-            <label class="checkbox-row">
-              <input id="create-new-toggle" type="checkbox" checked />
-              <span>Maak als nieuwe groep (anders update je huidige groep)</span>
-            </label>
+            <input id="create-new-toggle" type="checkbox" checked hidden />
+            <fieldset class="team-picker" id="create-theme"><legend>Kleur en icoon</legend></fieldset>
             <label>
               <span>Deadline</span>
               <select id="deadline-input">
@@ -860,26 +855,28 @@
               </select>
             </label>
             <label>
-              <span>Commitment fee</span>
+              <span>Bij een gemiste training</span>
               <select id="fee-input">
                 <option>EUR 10</option>
                 <option>EUR 5</option>
                 <option>EUR 20</option>
               </select>
             </label>
+            <details class="fold"><summary>Meer instellingen</summary>
             <label>
-              <span>Fee bestemming</span>
+              <span>Bestemming bij missen</span>
               <select id="destination-input">
                 <option>Platform fee, geen cash-out</option>
                 <option>Team perks later</option>
               </select>
             </label>
+            </details>
             <button class="primary-button full-width" type="submit">Maak groep live</button>
             <button class="secondary-button full-width danger hidden" id="create-delete-group" type="button">
               Verwijder deze groep
             </button>
           </form>
-	          <section class="content-card invite-preview">
+	          <details class="fold invite-preview"><summary>Uitnodiging bekijken</summary>
 	            <span class="section-label">Invite preview</span>
 	            <h2 id="invite-preview-title">Jouw Pressure Team</h2>
 	            <p id="invite-preview-copy">Daily 4/4 live checks. Deadline 22:00. Fee EUR 10 als platform fee.</p>
@@ -888,7 +885,7 @@
 	              <button class="secondary-button" id="invite-link-copy" type="button">Kopieer</button>
 	            </div>
 	            <small class="field-hint" id="invite-code-hint">Invite code: <span id="invite-code">code_...</span></small>
-	          </section>
+	          </details>
         </section>
 
         <section class="screen success-screen" id="screen-success" aria-labelledby="success-title" tabindex="-1">
@@ -901,6 +898,7 @@
           </header>
 
           <section class="success-card">
+            <span class="team-label"></span>
             <span class="success-mark" aria-hidden="true">
               <svg viewBox="0 0 24 24">
                 <path d="m5 12 4 4L19 6" />
@@ -920,8 +918,9 @@
               </article>
             </div>
             <button class="primary-button" id="success-rank" type="button">Bekijk de dagstand</button>
+            <button type="button" class="secondary-button hidden" id="success-next-team"></button>
             <button class="secondary-button hidden" id="success-share" type="button">Deel mijn stand · 4/4</button>
-            <button class="secondary-button" id="success-back" type="button">Terug naar vandaag</button>
+            <button class="secondary-button" id="success-back" type="button">Naar mijn overzicht</button>
           </section>
         </section>
 
@@ -936,7 +935,7 @@
               <path d="M4 10.5 12 4l8 6.5V20H4z" />
               <path d="M9 20v-6h6v6" />
             </svg>
-            <span>Vandaag</span>
+            <span>Overzicht</span>
           </button>
           <button data-screen-target="group" type="button">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -947,10 +946,9 @@
           </button>
           <button class="primary-nav" id="nav-verify" type="button">
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 5v14" />
-              <path d="M5 12h14" />
+              <path d="M7 4 20 12 7 20Z" />
             </svg>
-            <span>Check</span>
+            <span>Train</span>
           </button>
           <button data-screen-target="rank" type="button">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -958,7 +956,7 @@
               <path d="M12 19V5" />
               <path d="M19 19v-7" />
             </svg>
-            <span>Rank</span>
+            <span>Stand</span>
           </button>
           <button data-screen-target="profile" type="button">
             <svg viewBox="0 0 24 24" aria-hidden="true">

@@ -88,6 +88,7 @@ function loadCreateDraft() {
     if (!parsed || typeof parsed !== "object") return null;
     return {
       name: String(parsed.name || "").trim(),
+      theme: parsed.theme,
       deadline: String(parsed.deadline || "").trim(),
       feeLabel: String(parsed.feeLabel || "").trim(),
       destinationLabel: String(parsed.destinationLabel || "").trim(),
@@ -98,6 +99,7 @@ function loadCreateDraft() {
 }
 
 function clearCreateDraft() {
+  window.clearTimeout(createDraftTimer);
   try {
     localStorage.removeItem(CREATE_DRAFT_KEY);
   } catch {
@@ -408,7 +410,7 @@ function ensureLocalJoinCodeForGroupId(groupId) {
 function findLocalGroupByCode(rawCode) {
   const code = String(rawCode || "").trim();
   if (!code) return null;
-  if (state.groups?.[code]) return state.groups[code];
+  if (Object.hasOwn(state.groups, code)) return state.groups[code];
   const groups = Object.values(state.groups || {});
   return groups.find((group) => String(group?.joinCode || group?.join_code || "").trim() === code) || null;
 }
@@ -455,7 +457,10 @@ function normalizeBackendProfile(raw) {
 
 function upsertGroup(group) {
   if (!group?.id) return;
-  state.groups[group.id] = { ...(state.groups[group.id] || {}), ...group };
+  const previous = state.groups[group.id];
+  const theme = validTheme(group.theme) ? group.theme : previous?.theme ?? nextTheme();
+  state.groups[group.id] = { ...previous, ...group, theme };
+  if (state.group.id === group.id) state.group.theme = theme;
 }
 
 function normalizeStoredMembers(value) {
@@ -506,7 +511,7 @@ function ensureSelfMemberLocal() {
   }
 }
 
-function setActiveGroup(groupId, { announce = true } = {}) {
+function setActiveGroup(groupId) {
   const next = state.groups[groupId];
   if (!next) return;
   state.group = { ...state.group, ...next, id: groupId };
@@ -526,13 +531,6 @@ function setActiveGroup(groupId, { announce = true } = {}) {
   updateHome();
   updateCamera();
   refreshScoreViews();
-  if (announce) {
-    showSheet({
-      label: "Groep",
-      title: `Actief: ${state.group.name}`,
-      message: `Deadline ${state.group.deadline}. Fee ${state.group.feeLabel}.`,
-    });
-  }
 }
 
 function sortedGroups() {
@@ -602,7 +600,8 @@ function currentInviteGroupSnapshot({ groupId } = {}) {
   const feeLabel = String(fromForm.feeLabel || fallback.feeLabel || "EUR 10").trim();
   const destinationLabel = String(fromForm.destinationLabel || fallback.destinationLabel || "Platform fee, geen cash-out").trim();
 
-  return { v: 1, id, name, deadline, feeLabel, destinationLabel };
+  const theme = screens.create.classList.contains("active") ? selectedTheme("create-theme") : fallback.theme;
+  return { v: 1, id, theme, name, deadline, feeLabel, destinationLabel };
 }
 
 function buildJoinInviteLink({ groupId, joinCode, apiBase = "" } = {}) {
@@ -774,14 +773,12 @@ function hydrateOnboardingFromInviteText(rawText) {
   const codeField = document.querySelector("#onboard-group-code");
   if (codeField) codeField.value = invite.join;
 
-  if (invite.apiBase) {
-    const apiField = document.querySelector("#onboard-api-base");
-    if (apiField) apiField.value = invite.apiBase;
-    state.apiBase = invite.apiBase;
-    localStorage.setItem(API_BASE_KEY, invite.apiBase);
+  if (invite.apiBase && !state.onboardingComplete) {
+    document.querySelector("#onboard-api-base").value = invite.apiBase;
+    document.querySelector("#onboard-connections").open = true;
   }
 
-  if (invite.groupPayload) state.inviteGroupPayload = invite.groupPayload;
+  state.inviteGroupPayload = invite.groupPayload || null;
   return invite;
 }
 
@@ -1266,6 +1263,7 @@ function loadOnboardingDraft() {
 
 let onboardingDraftTimer = null;
 function scheduleOnboardingDraftSave() {
+  if (state.onboardingComplete) return;
   if (onboardingDraftTimer) window.clearTimeout(onboardingDraftTimer);
   onboardingDraftTimer = window.setTimeout(() => {
     onboardingDraftTimer = null;
@@ -1287,6 +1285,7 @@ function scheduleOnboardingDraftSave() {
       name: String(nameField?.value || "").trim(),
       email: String(emailField?.value || "").trim(),
       groupName: String(groupField?.value || "").trim(),
+      theme: selectedTheme("onboard-theme"),
       groupCode: String(groupCodeField?.value || "").trim(),
       deadline: String(deadlineField?.value || "").trim(),
       fee: String(feeField?.value || "").trim(),
@@ -1327,9 +1326,12 @@ function enterOnboarding({ mode = "setup", returnTo = "home" } = {}) {
   }
 
   const backButton = document.querySelector("#onboard-back");
-  if (backButton) backButton.classList.toggle("hidden", mode !== "edit");
+  const adding = state.onboardingComplete && mode !== "edit";
+  screens.onboard.classList.toggle("adding-team", adding);
+  document.querySelector("#skip-onboarding").hidden = adding;
+  if (backButton) backButton.classList.toggle("hidden", !state.onboardingComplete);
 
-  setText("#setup-title", quickJoin ? "Je bent uitgenodigd" : mode === "edit" ? "Profiel en groep" : "Stel je team in");
+  setText("#setup-title", quickJoin ? "Je bent uitgenodigd" : mode === "edit" ? "Profiel en groep" : adding ? "Groep toevoegen" : "Hoe wil je starten?");
   setText("#skip-onboarding", mode === "edit" ? "Lokale instellingen wissen" : "Eerst zelf proberen");
 
   const nameField = document.querySelector("#onboard-name");
@@ -1351,11 +1353,17 @@ function enterOnboarding({ mode = "setup", returnTo = "home" } = {}) {
   if (groupCodeField) groupCodeField.value = invite?.join || draft?.groupCode || "";
   if (deadlineField) deadlineField.value = invite?.groupPayload?.deadline || draft?.deadline || state.group.deadline || "22:00";
   if (feeField) feeField.value = invite?.groupPayload?.feeLabel || draft?.fee || state.group.feeLabel || "EUR 10";
-  if (apiBaseField) apiBaseField.value = invite?.apiBase || draft?.apiBase || state.apiBase || "";
+  if (apiBaseField) apiBaseField.value = adding ? state.apiBase : invite?.apiBase || draft?.apiBase || state.apiBase || "";
   if (supabaseUrlField) supabaseUrlField.value = draft?.supabaseUrl || state.supabase.url || "";
   if (supabaseAnonField) supabaseAnonField.value = state.supabase.anonKey || draft?.supabaseAnonKey || "";
 
-  if (invite?.join) state.onboardingGroupMode = "join";
+  const chosen = adding ? nextTheme() : draft?.theme ?? state.group.theme;
+  showPicker("onboard-theme", validTheme(chosen) ? chosen : 0);
+  document.querySelector("#team-rules").open = false;
+  updateRulePreview();
+  if (adding) groupField.value = "";
+  if (invite?.join || mode === "join") state.onboardingGroupMode = "join";
+  else if (mode === "edit") state.onboardingGroupMode = "create";
   else if (draft?.mode === "join" || draft?.mode === "create") state.onboardingGroupMode = draft.mode;
   const prefilledApiBase = normalizeApiBase(invite?.apiBase || draft?.apiBase || state.apiBase || "");
   document.querySelector("#onboard-connections").open = Boolean(prefilledApiBase || supabaseUrlField?.value);
@@ -1365,6 +1373,7 @@ function enterOnboarding({ mode = "setup", returnTo = "home" } = {}) {
   syncOnboardingBackendActions();
   showScreen("onboard");
   state.pendingInvite = null;
+  document.querySelector("#onboard-form").scrollTop = 0;
 }
 
 document.querySelector("#invite-change").addEventListener("click", () => {
@@ -1375,6 +1384,11 @@ document.querySelector("#invite-change").addEventListener("click", () => {
   setText("#setup-title", "Stel je team in");
   setOnboardingGroupMode("join");
   document.querySelector("#onboard-group-code").focus();
+});
+
+document.querySelector("#team-rules").addEventListener("change", updateRulePreview);
+document.querySelector("#onboard-group-code").addEventListener("input", () => {
+  state.inviteGroupPayload = null;
 });
 
 function refreshStorageNote() {
@@ -1388,6 +1402,7 @@ document.querySelector("#onboard-connections").addEventListener("input", refresh
 function setOnboardingGroupMode(mode) {
   const next = mode === "join" ? "join" : "create";
   state.onboardingGroupMode = next;
+  applyTheme(next === "create" ? selectedTheme("onboard-theme") : state.inviteGroupPayload?.theme);
 
   const createRadio = document.querySelector("#onboard-group-mode-create");
   const joinRadio = document.querySelector("#onboard-group-mode-join");
@@ -1444,6 +1459,8 @@ function showScreen(name) {
     history.replaceState(null, "", hash);
   }
 
+  toggleAddTeam(false);
+  if (name !== "create" && name !== "onboard") applyTheme(state.group.theme);
   syncNav(name);
   setLiveStatus(`${name} geopend`);
 
@@ -1462,9 +1479,17 @@ function showScreen(name) {
   }
   if (name === "profile") syncUserUI();
   if (name === "profile") syncProfileBackendCard();
-  if (name === "billing") checkStripeHealth({ silent: true });
-  if (name === "billing") bootstrapBillingScreen();
-  if (name === "billing") syncLedgerFromBackend({ silent: true });
+  if (name === "billing") {
+    setText("#payment-setup-title", state.apiBase ? "Betaalmethode instellen" : "Geen betaling actief");
+    document.querySelector("#payment-options").hidden = !state.apiBase;
+    document.querySelector("#billing-check-stripe").hidden = !state.apiBase;
+    setText("#stripe-health-hint", state.apiBase
+      ? "Controleer je betaalverbinding voordat je een betaalmethode instelt."
+      : "Betalen staat uit. Je kunt gewoon trainen zonder dat er iets wordt afgeschreven.");
+    checkStripeHealth({ silent: true });
+    bootstrapBillingScreen();
+    syncLedgerFromBackend({ silent: true });
+  }
   if (name === "create") syncCreateScreenUI();
   if (name === "rank") {
     rankPeriod = "day";
@@ -1741,6 +1766,7 @@ function updateExerciseRows() {
 
 function updateHome() {
   loadWorkout();
+  renderGroupSelector();
   const current = currentExercise();
   const left = remainingChecks();
 
@@ -1768,8 +1794,14 @@ function updateHome() {
 function syncGroupUI() {
   loadWorkout();
   window.pressurePulse?.refresh();
-  setText("#home-group-title", state.group.name);
-  setText("#group-title", state.group.name);
+  document.querySelectorAll(".team-label").forEach(label => {
+    label.textContent = groupLabel(state.group);
+    label.title = state.group.name;
+  });
+  setText("#billing-agreement", state.group.feeLabel);
+  if (!screens.create.classList.contains("active") && !screens.onboard.classList.contains("active")) {
+    applyTheme(state.group.theme);
+  }
   setText("#invite-preview-title", state.group.name);
   setText("#group-subtitle", `Elke dag vóór ${state.group.deadline}`);
   setText("#home-deadline", state.group.deadline);
@@ -1780,6 +1812,13 @@ function syncGroupUI() {
     document.querySelector("#penalty-home-copy").textContent,
   );
 
+  if (!screens.create.classList.contains("active")) populateGroupForm();
+  renderGroupSelector();
+  syncInviteLinkUI();
+  syncGroupBackendButtonState();
+}
+
+function populateGroupForm() {
   const groupNameInput = document.querySelector("#group-name-input");
   if (groupNameInput) groupNameInput.value = state.group.name;
   const deadlineInput = document.querySelector("#deadline-input");
@@ -1788,10 +1827,6 @@ function syncGroupUI() {
   if (feeInput) feeInput.value = state.group.feeLabel;
   const destinationInput = document.querySelector("#destination-input");
   if (destinationInput) destinationInput.value = state.group.destinationLabel;
-
-  renderGroupSelector();
-  syncInviteLinkUI();
-  syncGroupBackendButtonState();
 }
 
 function syncUserUI() {
@@ -1799,35 +1834,133 @@ function syncUserUI() {
   setText("#group-user-avatar", state.user.initial || "Y");
 }
 
+const teamThemes = [
+  { icon: "🔥", name: "Vuur", color: "oranje", accent: "#ff8960" },
+  { icon: "🌿", name: "Blad", color: "groen", accent: "#60e6a3" },
+  { icon: "🥊", name: "Boksen", color: "rood", accent: "#ff7179" },
+  { icon: "🌊", name: "Golf", color: "blauw", accent: "#72caff" },
+  { icon: "🚀", name: "Raket", color: "paars", accent: "#c5a1ff" },
+  { icon: "⚡", name: "Bliksem", color: "geel", accent: "#ffda69" },
+];
+
+function validTheme(index) {
+  return Number.isInteger(index) && Boolean(teamThemes[index]);
+}
+
+function nextTheme() {
+  const groups = sortedGroups();
+  const free = teamThemes.findIndex((theme, index) => !groups.some(group => group.theme === index));
+  return free < 0 ? groups.length % teamThemes.length : free;
+}
+
+function applyTheme(index) {
+  const theme = teamThemes[index] || teamThemes[0];
+  document.documentElement.style.setProperty("--accent", theme.accent);
+  document.documentElement.dataset.teamColor = theme.color;
+}
+
+function groupLabel(group) {
+  return (teamThemes[group.theme] || teamThemes[0]).icon + " " + group.name;
+}
+
+function selectedTheme(picker) {
+  return Number(document.querySelector("#" + picker + " input:checked")?.value);
+}
+
+function showPicker(picker, selected) {
+  const field = document.getElementById(picker);
+  field.replaceChildren(field.querySelector("legend"));
+  teamThemes.forEach((theme, index) => {
+    const label = document.createElement("label");
+    label.style.setProperty("--team", theme.accent);
+    label.title = theme.name + " · " + theme.color;
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = picker;
+    input.value = String(index);
+    input.checked = selected === index;
+    input.setAttribute("aria-label", label.title);
+    input.addEventListener("change", () => {
+      applyTheme(index);
+      if (picker === "create-theme") {
+        scheduleCreateDraftSave();
+        updateInvitePreview();
+      } else {
+        scheduleOnboardingDraftSave();
+      }
+    });
+    label.append(input, theme.icon);
+    field.append(label);
+  });
+  applyTheme(selected);
+}
+
+function checksFor(group, records = loadModel()?.workouts || {}, day = localDay()) {
+  const record = records[JSON.stringify([state.user.id, group.id])];
+  if (group.id === state.group.id && workout.day === day) return state.todayChecks;
+  return record?.day === day && Number.isInteger(record.checks) ? record.checks : 0;
+}
+
 function renderGroupSelector() {
   const container = document.querySelector("#group-selector-list");
-  if (!container) return;
-
   const groups = sortedGroups();
-  if (!groups.length) {
-    container.replaceChildren();
-    return;
-  }
+  const records = loadModel()?.workouts || {};
+  const day = localDay();
+  const goal = exercises.length;
+  let completed = 0;
+  let finished = 0;
+  const rows = groups.map(group => {
+    const active = group.id === state.group.id;
+    const checks = checksFor(group, records, day);
+    completed += checks;
+    if (checks === goal) finished++;
+    const theme = teamThemes[group.theme] || teamThemes[0];
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "team-row";
+    button.style.setProperty("--team", theme.accent);
+    button.dataset.groupId = group.id;
+    button.setAttribute("aria-pressed", String(active));
+    const remaining = goal - checks;
+    button.innerHTML = `
+      <span class="team-icon" aria-hidden="true">${theme.icon}</span>
+      <span class="team-copy">
+        <strong>${escapeHtml(group.name)}</strong>
+        <small>${active ? "Actief · " : ""}${remaining ? remaining + " open · vóór " + escapeHtml(group.deadline) : "Klaar voor vandaag"}</small>
+      </span>
+      <span class="team-score">${checks}/${goal}<span class="team-track" aria-hidden="true">
+        <span style="width:${100 * checks / goal}%"></span>
+      </span></span>`;
+    button.addEventListener("click", () => {
+      if (!active) setActiveGroup(group.id);
+      const heading = document.querySelector("#home-title");
+      heading.focus({ preventScroll: true });
+      document.querySelector(".workout-hero").scrollIntoView({ block: "nearest" });
+      setLiveStatus(state.group.name + " actief. " + remainingChecks() + " oefeningen open.");
+    });
+    return button;
+  });
+  container.replaceChildren(...rows);
+  const open = groups.length * goal - completed;
+  const firstName = String(state.user.name || "").trim().split(/\s+/)[0];
+  setText("#overview-title", firstName && firstName !== "Jij" ? "Hey " + firstName + "!" : "Vandaag");
+  setText("#dashboard-date", new Intl.DateTimeFormat("nl-NL", { weekday: "long", day: "numeric", month: "long" }).format(new Date()));
+  setText("#open-total", open ? open + (open === 1 ? " oefening open" : " oefeningen open") : "Alles klaar!");
+  setText("#daily-count", completed + "/" + groups.length * goal + " gedaan");
+  setText("#group-selector-title", "Mijn groepen (" + groups.length + ")");
+  setText("#team-completion", finished + " van " + groups.length + (groups.length === 1 ? " groep klaar" : " groepen klaar"));
+  document.querySelector("#all-progress").style.setProperty("--total", (groups.length ? completed / (goal * groups.length) * 100 : 0) + "%");
+}
 
-  container.replaceChildren(
-    ...groups.map((group) => {
-      const button = document.createElement("button");
-      const active = group.id === state.activeGroupId;
-      button.type = "button";
-      button.className = `group-option${active ? " active" : ""}`;
-      button.dataset.groupId = group.id;
-      button.setAttribute("aria-pressed", active ? "true" : "false");
-      button.innerHTML = `
-        <span>
-          <strong>${escapeHtml(group.name)}</strong>
-          <small>Deadline ${escapeHtml(group.deadline)} · Fee ${escapeHtml(group.feeLabel)}</small>
-        </span>
-        <em>${active ? "Actief" : "Kies"}</em>
-      `;
-      button.addEventListener("click", () => setActiveGroup(group.id));
-      return button;
-    }),
-  );
+function toggleAddTeam(open) {
+  document.querySelector("#add-team").hidden = !open;
+  document.querySelector("#add-toggle").setAttribute("aria-expanded", String(open));
+}
+
+function updateRulePreview() {
+  const deadline = document.querySelector("#onboard-deadline").value;
+  const fee = document.querySelector("#onboard-fee").value;
+  setText("#rules-preview", deadline + " · " + fee.replace("EUR ", "€") + " bij missen");
 }
 
 function hydrateFromStorage() {
@@ -1845,7 +1978,10 @@ function hydrateFromStorage() {
   if (stored?.onboardingGroupMode) state.onboardingGroupMode = stored.onboardingGroupMode;
   if (stored?.group) {
     const legacyGroup = normalizeBackendGroup(stored.group) || stored.group;
-    if (legacyGroup?.id) state.groups[legacyGroup.id] = { ...legacyGroup };
+    if (legacyGroup?.id) state.groups[legacyGroup.id] = { ...state.groups[legacyGroup.id], ...legacyGroup };
+  }
+  for (const group of sortedGroups()) {
+    if (!validTheme(group.theme)) group.theme = nextTheme();
   }
 
   const storedActive = stored?.activeGroupId || stored?.group?.id || "";
@@ -2003,12 +2139,27 @@ function scoreNotice(message) {
 
 function previewScore(encoded) {
   const score = decodeInvitePayload(encoded);
-  if (!score || typeof score.name !== "string" || !score.name.trim() || Array.from(score.name).length > 40 ||
+  if (!score || typeof score.group !== "string" || typeof score.name !== "string" || !score.name.trim() || Array.from(score.name).length > 40 ||
       typeof score.id !== "string" || !/^score_[a-z0-9_-]{10,64}$/i.test(score.id) ||
       !Number.isInteger(score.checks) || score.checks < 1 || score.checks > exercises.length) {
     return scoreNotice("Gebruik een volledige scorelink uit Pressure.");
   }
   if (score.day !== localDay()) return scoreNotice("Deze score is niet van vandaag. Vraag een nieuwe link.");
+  if (state.onboardingComplete && score.group !== state.group.id && Object.hasOwn(state.groups, score.group)) {
+    const group = state.groups[score.group];
+    return showSheet({
+      label: "Andere groep",
+      title: "Wisselen naar " + groupLabel(group) + "?",
+      message: "Deze score hoort bij een andere groep. Je huidige voortgang blijft bewaard.",
+      primary: "Groep wisselen",
+      secondary: "Annuleren",
+      onPrimary: () => {
+        setActiveGroup(group.id);
+        showScreen("rank");
+        previewScore(encoded);
+      },
+    });
+  }
   if (!state.onboardingComplete || score.group !== state.group.id) {
     return scoreNotice("Open eerst de juiste groep via de groepslink. Open daarna de scorelink opnieuw.");
   }
@@ -2273,7 +2424,9 @@ async function upsertMemberToSupabase(member, { silent = true } = {}) {
 async function syncMembersFromBackend({ silent = true } = {}) {
   if (!state.apiBase) return [];
   try {
-    const payload = await api.get(`/api/members/${encodeURIComponent(state.group.id)}`);
+    const groupId = state.group.id;
+    const payload = await api.get(`/api/members/${encodeURIComponent(groupId)}`);
+    if (groupId !== state.group.id) return [];
     const members = Array.isArray(payload?.members) ? payload.members : [];
     members.map(normalizeMember).filter(Boolean).forEach(upsertMemberLocal);
 
@@ -2438,6 +2591,16 @@ function syncSuccessScreen() {
   const kind = state.successKind || "workout";
   document.querySelector("#success-share").classList.toggle("hidden",
     kind !== "workout" || Boolean(state.apiBase) || state.todayChecks !== exercises.length);
+  const nextButton = document.querySelector("#success-next-team");
+  const records = loadModel()?.workouts || {};
+  const next = sortedGroups().find(group => group.id !== state.group.id && checksFor(group, records) < exercises.length);
+  nextButton.classList.toggle("hidden", kind !== "workout" || !next);
+  nextButton.textContent = next ? "Verder met " + groupLabel(next) : "";
+  nextButton.onclick = () => {
+    if (!next) return;
+    setActiveGroup(next.id);
+    showScreen("home");
+  };
   if (kind === "pass") {
     if (label) label.textContent = "Pressure Pass";
     if (title) title.textContent = "Checkout gelukt";
@@ -2452,8 +2615,8 @@ function syncSuccessScreen() {
   }
 
   if (label) label.textContent = "Workout telt";
-  if (title) title.textContent = "4/4 checks gehaald";
-  if (copy) copy.textContent = "Je hebt alle oefeningen van vandaag afgerond. Morgen staat er weer een training klaar.";
+  if (title) title.textContent = "4/4 oefeningen klaar";
+  if (copy) copy.textContent = next ? "Deze groep is klaar. Je kunt verder met je volgende groep." : "Alle groepen zijn klaar voor vandaag. Tot morgen!";
   if (fee) fee.textContent = "EUR 0";
   if (streak) streak.textContent = String(state.streak);
 }
@@ -2642,6 +2805,8 @@ function syncCreateScreenUI() {
 
   if (creatingNew && !state.createDraftHydrated) {
     const draft = loadCreateDraft();
+    document.querySelector("#create-group-form").reset();
+    document.querySelector("#create-new-toggle").checked = true;
     const nameField = document.querySelector("#group-name-input");
     const deadlineField = document.querySelector("#deadline-input");
     const feeField = document.querySelector("#fee-input");
@@ -2657,12 +2822,17 @@ function syncCreateScreenUI() {
     state.createDraftHydrated = true;
   }
 
+  if (!creatingNew) populateGroupForm();
+  document.querySelector("#create-back").setAttribute("aria-label", creatingNew ? "Terug naar overzicht" : "Terug naar groep");
+  const theme = creatingNew ? loadCreateDraft()?.theme : state.group.theme;
+  showPicker("create-theme", validTheme(theme) ? theme : nextTheme());
   if (title) title.textContent = creatingNew ? "Groep maken" : "Groep bewerken";
   if (label) label.textContent = creatingNew ? "Nieuwe groep" : "Bewerk groep";
-  if (headline) headline.textContent = creatingNew ? "Maak de regels eerst duidelijk." : "Update de regels voor je groep.";
-  if (submit) submit.textContent = creatingNew ? "Maak groep live" : "Sla wijzigingen op";
+  if (headline) headline.textContent = creatingNew ? "Met wie train je?" : groupLabel(state.group);
+  if (submit) submit.textContent = creatingNew ? "Groep maken" : "Wijzigingen opslaan";
   if (deleteButton) deleteButton.classList.toggle("hidden", creatingNew);
-  syncInviteLinkUI();
+  document.querySelector(".invite-preview").open = false;
+  updateInvitePreview();
 }
 
 function deleteGroupLocal(groupId) {
@@ -3640,7 +3810,6 @@ function renderLeaderboard() {
   const stats = rankedMembers(rankPeriod);
   const local = !state.apiBase;
   const team = stats.length > 1;
-  setText("#rank-group", state.group.name);
   setText("#rank-title", daily ? "Dagstand" : "Totaalpunten");
   setText("#rank-description", !daily ? "Alleen de trainingen en gemiste dagen op dit apparaat tellen mee. Gedeelde dagscores staan onder Vandaag."
     : local ? "Stuur je scorelink in de groepschat en open die van je vrienden. Deel een nieuwe link als je verder bent."
@@ -4187,7 +4356,7 @@ async function syncGroupsFromBackend({ silent = false } = {}) {
   try {
     const payload = await api.get("/api/groups");
     const groups = Array.isArray(payload?.groups) ? payload.groups : [];
-    const next = groups.map(normalizeBackendGroup).filter(Boolean);
+    const next = groups.map(normalizeBackendGroup).filter(group => group && Object.hasOwn(state.groups, group.id));
     next.forEach(upsertGroup);
 
     if (!state.activeGroupId || !state.groups[state.activeGroupId]) {
@@ -4408,7 +4577,7 @@ function normalizeImportedGroup(raw) {
   const destinationLabel = String(raw.destinationLabel || raw.destination_label || "Platform fee, geen cash-out").trim()
     || "Platform fee, geen cash-out";
   const joinCode = String(raw.joinCode || raw.join_code || "").trim();
-  return { id, name, deadline, feeLabel, destinationLabel, joinCode };
+  return { id, theme: raw.theme, name, deadline, feeLabel, destinationLabel, joinCode };
 }
 
 function buildGroupsExportPayload() {
@@ -4425,6 +4594,7 @@ function buildGroupsExportPayload() {
     activeGroupId: state.activeGroupId,
     groups: sortedGroups().map((group) => ({
       id: group.id,
+      theme: group.theme,
       name: group.name,
       deadline: group.deadline,
       feeLabel: group.feeLabel,
@@ -4537,20 +4707,18 @@ document.querySelector("#home-penalty-action").addEventListener("click", () => {
   });
 });
 
-document.querySelector("#menu-button").addEventListener("click", () => {
-  showSheet({
-    label: "Menu",
-    title: "Maak of beheer je groep",
-    message: "Beheer je groep, checks, rank, profiel en betaalmodel vanuit één setup.",
-    primary: "Maak groep",
-    onPrimary: () => {
-      const toggle = document.querySelector("#create-new-toggle");
-      if (toggle) toggle.checked = true;
-      syncCreateScreenUI();
-      showScreen("create");
-      document.querySelector("#group-name-input")?.focus();
-    },
-  });
+document.querySelector("#add-toggle").addEventListener("click", () => {
+  toggleAddTeam(document.querySelector("#add-team").hidden);
+});
+
+document.querySelector("#switch-team").addEventListener("click", () => {
+  showScreen("home");
+  document.querySelector(".team-row[aria-pressed=true]")?.focus();
+});
+
+document.querySelector("#join-another").addEventListener("click", () => {
+  enterOnboarding({ mode: "join", returnTo: "home" });
+  document.querySelector("#onboard-group-code").focus();
 });
 
 
@@ -4571,9 +4739,6 @@ document.querySelector("#sync-group-backend")?.addEventListener("click", () => {
   syncCurrentGroupToBackend();
 });
 
-document.querySelector("#edit-rules").addEventListener("click", () => {
-  document.querySelector("#group-edit-current").click();
-});
 
 document.querySelector("#group-scores").addEventListener("click", () => showScreen("rank"));
 document.querySelector("#share-score").addEventListener("click", shareScore);
@@ -4705,12 +4870,14 @@ document.querySelectorAll(".model-option").forEach((button) => {
   button.addEventListener("click", () => chooseFeeDestination(button.dataset.model));
 });
 
-document.querySelector("#create-back").addEventListener("click", () => showScreen("home"));
+document.querySelector("#create-back").addEventListener("click", () => {
+  showScreen(document.querySelector("#create-new-toggle").checked ? "home" : "group");
+});
 document.querySelector("#create-help").addEventListener("click", () => {
   showSheet({
     label: "Groep maken",
-    title: "Hou setup super simpel",
-    message: "Voor de beta: 3-10 leden, 4 live checks, deadline, fee bestemming. Meer opties komen later.",
+    title: "Zo werkt een groep",
+    message: "Kies een naam, kleur en deadline. Na het opslaan deel je de uitnodigingslink via Groep. Elke groep heeft een eigen voortgang.",
   });
 });
 document.querySelector("#create-group-form").addEventListener("submit", async (event) => {
@@ -4734,6 +4901,7 @@ document.querySelector("#create-group-form").addEventListener("submit", async (e
 
   state.group = {
     ...state.group,
+    theme: selectedTheme("create-theme"),
     name,
     deadline,
     feeLabel,
@@ -4747,33 +4915,20 @@ document.querySelector("#create-group-form").addEventListener("submit", async (e
   syncGroupUI();
   persistCoreState();
 
-  if (state.apiBase) {
-    await saveGroupToBackend(state.group, { silent: true });
-    await ensureInviteCodeFromBackend(state.group.id, { silent: true });
-    syncInviteLinkUI();
-    updateInvitePreview();
-    await upsertMemberToBackend(
-      {
-        groupId: state.group.id,
-        userId: state.user.id,
-        displayName: state.user.name || "Jij",
-        initial: state.user.initial || "Y",
-      },
-      { silent: true },
-    );
-    await syncMembersFromBackend({ silent: true });
-  }
-  syncGroupSyncPill();
-
-  showSheet({
-    label: "Groep live",
-    title: `${name} is ${createNew ? "aangemaakt" : "opgeslagen"}`,
-    message: state.apiBase
-      ? "Invite link, regels en betaalmodel staan klaar. Backend save is best-effort."
-      : "Invite link, regels en betaalmodel staan klaar. Koppel later een backend voor sync.",
-    primary: "Open groep",
-    onPrimary: () => showScreen("group"),
-  });
+  showScreen("home");
+  setLiveStatus(name + (createNew ? " aangemaakt en actief." : " opgeslagen."));
+  if (!state.apiBase) return;
+  const group = state.group;
+  const member = {
+    groupId: group.id,
+    userId: state.user.id,
+    displayName: state.user.name || "Jij",
+    initial: state.user.initial || "Y",
+  };
+  await saveGroupToBackend(group, { silent: true });
+  await ensureInviteCodeFromBackend(group.id, { silent: true });
+  await upsertMemberToBackend(member, { silent: true });
+  if (state.group.id === group.id) await syncMembersFromBackend({ silent: true });
 });
 
 document.querySelector("#create-delete-group")?.addEventListener("click", () => {
@@ -4831,9 +4986,8 @@ document.querySelector("#import-groups-file")?.addEventListener("change", async 
 });
 
 document.querySelector("#group-selector-new")?.addEventListener("click", () => {
-  const toggle = document.querySelector("#create-new-toggle");
-  if (toggle) toggle.checked = true;
-  syncCreateScreenUI();
+  document.querySelector("#create-new-toggle").checked = true;
+  state.createDraftHydrated = false;
   showScreen("create");
   document.querySelector("#group-name-input")?.focus();
 });
@@ -4893,9 +5047,7 @@ document.querySelector("#member-add-form")?.addEventListener("submit", async (ev
 });
 
 document.querySelector("#group-edit-current")?.addEventListener("click", () => {
-  const toggle = document.querySelector("#create-new-toggle");
-  if (toggle) toggle.checked = false;
-  syncCreateScreenUI();
+  document.querySelector("#create-new-toggle").checked = false;
   showScreen("create");
   document.querySelector("#group-name-input")?.focus();
 });
@@ -4929,7 +5081,7 @@ function scheduleCreateDraftSave() {
     const deadline = document.querySelector("#deadline-input")?.value || "";
     const feeLabel = document.querySelector("#fee-input")?.value || "";
     const destinationLabel = document.querySelector("#destination-input")?.value || "";
-    saveCreateDraft({ name, deadline, feeLabel, destinationLabel, savedAt: Date.now() });
+    saveCreateDraft({ name, theme: selectedTheme("create-theme"), deadline, feeLabel, destinationLabel, savedAt: Date.now() });
   }, 300);
 }
 
@@ -5106,12 +5258,10 @@ async function previewJoinGroup() {
   if (!apiBase) {
     if (invitePayload?.id) {
       showSheet({
-        label: "Invite",
-        title: "Group info uit invite",
-        message: `${invitePayload.name || "Groep"} · Deadline ${invitePayload.deadline || "22:00"} · Fee ${
-          invitePayload.feeLabel || "EUR 10"
-        }. Backend is optioneel voor sync/billing.`,
-        primary: "Gebruik deze group",
+        label: "Uitnodiging",
+        title: invitePayload.name || "Jouw groep",
+        message: `Vier oefeningen vóór ${invitePayload.deadline || "22:00"} · Afspraak: ${invitePayload.feeLabel || "EUR 10"}.`,
+        primary: "Gebruik deze groep",
         onPrimary: () => {
           setOnboardingGroupMode("join", { focus: false });
           if (codeField instanceof HTMLElement) codeField.focus();
@@ -5121,9 +5271,8 @@ async function previewJoinGroup() {
     }
     showSheet({
       label: "Join",
-      title: "Backend API ontbreekt",
-      message:
-        "Zonder backend kun je alleen joinen via een invite link met group info. Zet anders een API base (bijv. http://localhost:8001) om `/api/groups/{id}` op te halen.",
+      title: "Gebruik de volledige uitnodiging",
+      message: "Vraag je vrienden om de groepslink en plak die in het veld.",
     });
     return;
   }
@@ -5140,7 +5289,7 @@ async function previewJoinGroup() {
       label: "Join",
       title: "Group gevonden",
       message: `${group.name} · Deadline ${group.deadline} · Fee ${group.feeLabel}`,
-      primary: "Gebruik deze group",
+      primary: "Gebruik deze groep",
       onPrimary: () => {
         setOnboardingGroupMode("join", { focus: false });
         const code = document.querySelector("#onboard-group-code");
@@ -5150,8 +5299,8 @@ async function previewJoinGroup() {
   } catch {
     showSheet({
       label: "Join",
-      title: "Group niet gevonden",
-      message: "Controleer of je invite code / group id klopt en of je backend draait met CORS aan.",
+      title: "Groep niet gevonden",
+      message: "Controleer de link en je verbinding.",
     });
   }
 }
@@ -5220,6 +5369,10 @@ document.querySelector("#onboard-supabase-login")?.addEventListener("click", asy
 });
 
 document.querySelector("#skip-onboarding")?.addEventListener("click", () => {
+  if (state.onboardingComplete && state.onboardingMode !== "edit") {
+    showScreen("home");
+    return;
+  }
   if (state.onboardingMode === "edit") {
     showSheet({
       label: "Instellingen",
@@ -5287,6 +5440,13 @@ document.querySelector("#onboard-form")?.addEventListener("submit", async (event
   const invitePayload = hydrated?.groupPayload || state.inviteGroupPayload;
 
   if (form.getAttribute("aria-busy") === "true") return;
+  if (mode === "join" && invitePayload && (typeof invitePayload.id !== "string" ||
+      !/^group_[\w-]+$/.test(invitePayload.id) || typeof invitePayload.name !== "string")) {
+    showSheet({ title: "Ongeldige uitnodiging", message: "Vraag je vriend om een nieuwe groepslink." });
+    return;
+  }
+  const initialGroup = state.group.id;
+  const firstSetup = !state.onboardingComplete;
   setOnboardingSubmitBusy(true);
   try {
     state.user = {
@@ -5302,8 +5462,14 @@ document.querySelector("#onboard-form")?.addEventListener("submit", async (event
       state.activeGroupId = state.group.id;
     }
 
-    state.group = {
+    if (mode === "create" && !firstSetup && state.onboardingMode !== "edit") {
+      const id = newId("group");
+      state.group = { id, joinCode: "" };
+      state.activeGroupId = id;
+    }
+    if (mode === "create") state.group = {
       ...state.group,
+      theme: selectedTheme("onboard-theme"),
       name: groupName,
       deadline,
       feeLabel,
@@ -5331,13 +5497,20 @@ document.querySelector("#onboard-form")?.addEventListener("submit", async (event
       state.supabase.sessionActive = false;
       state.supabase.ready = false;
     }
-    persistCoreState();
-
     ensureIds();
 
     const finalize = async () => {
+      if (mode === "join") {
+        if (firstSetup && initialGroup !== state.group.id) {
+          delete state.groups[initialGroup];
+          delete state.membersByGroup[initialGroup];
+        }
+        const requested = state.groups[state.group.id]?.theme ?? invitePayload?.theme;
+        const taken = sortedGroups().some(group => group.id !== state.group.id && group.theme === requested);
+        state.group.theme = validTheme(requested) && (!taken || state.groups[state.group.id]) ? requested : nextTheme();
+      }
       const shouldOfferBillingSetup =
-        state.onboardingMode !== "edit" && Boolean(state.apiBase) && Boolean(state.user?.email) && !state.paymentMandateSetup;
+        firstSetup && Boolean(state.apiBase) && Boolean(state.user?.email) && !state.paymentMandateSetup;
       if (state.onboardingGroupMode === "create" && !state.apiBase && !String(state.group.joinCode || "").trim()) {
         state.group.joinCode = localJoinCodeFromGroupId(state.group.id);
       }
@@ -5444,17 +5617,16 @@ document.querySelector("#onboard-form")?.addEventListener("submit", async (event
           await finalize();
           showSheet({
             label: "Join",
-            title: "Local group gevonden",
-            message: `${state.group.name} · Join via opgeslagen groups (zonder backend).`,
+            title: "Je zit in de groep",
+            message: `${state.group.name} · Je kunt meteen beginnen.`,
           });
           return;
         }
 
         showSheet({
           label: "Join",
-          title: "Backend API ontbreekt",
-          message:
-            "Zet een API base (bijv. http://localhost:8001) om de group op te halen, of open een invite link die group info bevat.",
+          title: "Plak de volledige uitnodiging",
+          message: "Deze code is hier niet bekend. Vraag je vriend om de groepslink en plak die in het veld.",
         });
         return;
       }
@@ -5468,15 +5640,15 @@ document.querySelector("#onboard-form")?.addEventListener("submit", async (event
       await finalize();
       showSheet({
         label: "Join",
-        title: "Je zit nu in de group",
+        title: "Je zit in de groep",
         message: `${state.group.name} · Deadline ${state.group.deadline}.`,
       });
     } catch (error) {
       console.warn("join_backend_failed", error);
       showSheet({
         label: "Join",
-        title: "Join mislukt",
-        message: "Invite code / group id niet gevonden of backend gaf een error. Check code, backend en CORS.",
+        title: "Groep niet gevonden",
+        message: "Controleer je uitnodigingslink en probeer het opnieuw.",
       });
     }
     return;
