@@ -3,7 +3,9 @@ import { test, expect } from "@playwright/test";
 async function completeOnboarding(page, { name = "E2E User", email = "e2e@example.com", groupName = "E2E Squad" } = {}) {
   await page.goto("/#onboard");
   await page.locator("#onboard-name").fill(name);
+  await page.click("#onboard-connections summary");
   await page.locator("#onboard-email").fill(email);
+  await page.click("#onboard-connections summary");
   await page.locator("#onboard-group-mode-create").check();
   await page.locator("#onboard-group-name").fill(groupName);
   await page.locator("#onboard-submit").click();

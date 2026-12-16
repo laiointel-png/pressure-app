@@ -34,7 +34,8 @@ Open `http://localhost:5173`.
 
 The app persists user + group configuration in `localStorage` under `pressure.mvp.v1`.
 
-- First visit shows the onboarding screen.
+- Try a bodyweight routine without entering details, or enter a first name to create a group. Pressure suggests a team name. Full invitation links skip group setup.
+- The group creator can choose any daily deadline (local device time) on the start screen or under Groep → Groep & deadline. On Pages, share the updated invitation after edits.
 - Group creation updates the stored config and propagates to Home/Group/Create screens.
 - Invite links now include a compact, self-contained group snapshot (`?join=...&g=...`) so teammates can join even without a backend.
 

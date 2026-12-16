@@ -12,7 +12,7 @@ async function setup(page, name, invite, apiBase) {
   }
   await page.click("#onboard-submit");
   await expect(page.locator("#screen-home")).toBeVisible();
-  if (invite) await page.click("#sheet-primary");
+  if (invite) await expect(page.locator("#action-sheet")).not.toHaveClass(/open/);
 }
 
 async function finishExercise(page) {

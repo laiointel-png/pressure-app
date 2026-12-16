@@ -1142,7 +1142,7 @@ const routineTemplates = [
   { id: "full", icon: "💪", name: "Full body", gear: "Met dumbbells", order: ["squat", "hinge", "pushup", "lunge"] },
   { id: "home", icon: "🏠", name: "Thuis", gear: "Zonder gewichten", order: ["air", "pushup", "morning", "lunge"] },
   { id: "legs", icon: "🦵", name: "Benen", gear: "Met dumbbells", order: ["air", "hinge", "lunge", "squat"] },
-  { id: "duo", icon: "⚡", name: "Dubbele ronde", gear: "2× squat + push-up", order: ["air", "pushup", "air", "pushup"] },
+  { id: "duo", icon: "⚡", name: "Dubbele ronde", gear: "Zonder gewichten", order: ["air", "pushup", "air", "pushup"] },
 ];
 exerciseLibrary.push(
   {
@@ -1193,27 +1193,37 @@ function selectedRoutine(form) {
   return normalizeRoutine(document.getElementById(form + "-routine").routine);
 }
 
+function routineGear(routine) {
+  return trainingSteps(routine).some(step => step.equipment === "dumbbell") ? "Met dumbbells" : "Zonder gewichten";
+}
+
 function showRoutinePicker(form, source, editing) {
   const panel = document.getElementById(form + "-routine");
   const readOnly = editing && state.group.joined;
   const locked = editing && checksFor(state.group) > 0;
   panel.open = false;
   panel.routine = normalizeRoutine(source);
+  let presetPlan = panel.routine.preset === "custom" ? templateRoutine(routineTemplates[0]) : panel.routine;
+  let customPlan = panel.routine.preset === "custom" ? panel.routine : null;
   const option = (value, label) => `<option value="${value}">${label}</option>`;
   const exerciseOptions = Array.from(exerciseById, ([id, item]) => option(id, item.title)).join("");
   const repOptions = repChoices.map(amount => option(amount, amount + "×")).join("");
   panel.innerHTML = `
-    <summary>Routine <b></b></summary>
+    <summary><strong>Workout <b></b></strong><small></small></summary>
     <div class="routine-body">
       ${readOnly ? "" : `
+        <fieldset class="routine-kind">
+          <legend class="sr-only">Hoe wil je je workout maken?</legend>
+          <label><input type="radio" name="${form}-kind" value="preset">Kant-en-klaar</label>
+          <label class="custom-plan"><input type="radio" name="${form}-kind" value="custom">Zelf maken</label>
+        </fieldset>
         <fieldset class="routine-options">
-          <legend>Kies je training</legend>
+          <legend class="sr-only">Kies je training</legend>
           ${routineTemplates.map(item => `
             <label>
               <input type="radio" name="${form}-plan" value="${item.id}">
               <i aria-hidden="true">${item.icon}</i><strong>${item.name}</strong><small>${item.gear}</small>
             </label>`).join("")}
-          <label class="custom-plan"><input type="radio" name="${form}-plan" value="custom">Zelf samenstellen</label>
         </fieldset>
         <fieldset class="routine-amounts">
           <legend>Herhalingen per oefening</legend>
@@ -1239,8 +1249,12 @@ function showRoutinePicker(form, source, editing) {
     const custom = routine.preset === "custom" && !readOnly;
     const steps = trainingSteps(routine);
     panel.querySelector("summary b").textContent = routineLabel(routine);
+    const gear = routineGear(routine);
+    panel.querySelector("summary small").textContent = readOnly || panel.open ? gear : gear + " · Wijzig workout";
     if (!readOnly) {
-      panel.querySelector(`input[value="${routine.preset}"]`).checked = true;
+      panel.querySelector(`input[value="${custom ? "custom" : "preset"}"]`).checked = true;
+      panel.querySelector(`input[value="${presetPlan.preset}"]`).checked = true;
+      panel.querySelector(".routine-options").hidden = custom;
       panel.querySelector(".routine-custom").hidden = !custom;
       panel.querySelector(".routine-amounts").hidden = custom;
       panel.querySelector(`input[value="${routine.steps[0].reps}"]`).checked = true;
@@ -1251,11 +1265,11 @@ function showRoutinePicker(form, source, editing) {
     const order = panel.querySelector(".routine-order");
     order.hidden = custom;
     order.innerHTML = steps.map(item => `<li>${item.title}<b>${item.reps}×</b></li>`).join("");
-    const gear = steps.some(item => item.equipment === "dumbbell") ? "Dumbbells" : "Eigen gewicht";
     const total = steps.reduce((sum, item) => sum + item.reps, 0);
-    panel.querySelector(".routine-total").textContent = total + " herhalingen · " + gear;
+    panel.querySelector(".routine-total").textContent = total + " herhalingen · " + (gear === "Met dumbbells" ? "Dumbbells" : "Eigen gewicht");
   }
   panel.ontoggle = () => {
+    refresh();
     if (panel.open && !panel.closest(".routine-only")) panel.scrollIntoView({ block: "nearest" });
   };
   panel.onchange = event => {
@@ -1266,12 +1280,19 @@ function showRoutinePicker(form, source, editing) {
       const step = routine.steps[input.dataset.index];
       if (input.dataset.field === "reps") step.reps = Number(input.value);
       else step.id = input.value;
-    } else if (input.value === "custom") {
-      routine.preset = "custom";
+    } else if (input.name === form + "-kind") {
+      if (input.value === "custom") {
+        customPlan ??= normalizeRoutine({ ...presetPlan, preset: "custom" });
+        panel.routine = customPlan;
+      } else {
+        panel.routine = presetPlan;
+      }
     } else {
       const template = routineTemplates.find(item => item.id === input.value);
-      if (template) panel.routine = templateRoutine(template, routine.steps[0].reps);
-      else routine.steps.forEach(step => { step.reps = Number(input.value); });
+      if (template) {
+        presetPlan = templateRoutine(template, routine.steps[0].reps);
+        panel.routine = presetPlan;
+      } else routine.steps.forEach(step => { step.reps = Number(input.value); });
     }
     refresh();
     if (form === "onboard") scheduleOnboardingDraftSave();
@@ -1374,12 +1395,13 @@ function closeSheet() {
   if (activeCameraScreen()) updateTraceGateUI();
 }
 
-function resetToLocalSetup() {
+function resetToLocalSetup(trial = false) {
   window.pressurePulse?.disconnect();
   saveModel({ scoreBook: null });
   state.user = { ...state.user, name: "Jij", email: "", initial: "Y" };
   state.group = { ...state.group, name: "Jouw Pressure Team", deadline: "22:00", feeLabel: "EUR 10", membersCount: 1 };
-  state.group.routine = normalizeRoutine();
+  state.group.routine = trial ? templateRoutine(routineTemplates.find(item => item.id === "home")) : normalizeRoutine();
+  if (trial) state.group.name = "Mijn training";
   state.group.joined = false;
   state.groups = {};
   state.activeGroupId = state.group.id;
@@ -1463,6 +1485,32 @@ function clearOnboardingDraft() {
   }
 }
 
+function suggestedTeamName() {
+  const firstName = document.querySelector("#onboard-name").value.trim().split(/\s+/)[0];
+  return firstName && firstName !== "Jij" ? "Team " + firstName : "Mijn team";
+}
+
+function updateTeamSuggestion() {
+  document.querySelector("#onboard-group-name").placeholder = suggestedTeamName();
+}
+
+document.querySelector("#onboard-name").addEventListener("input", updateTeamSuggestion);
+
+function inviteSummary(team) {
+  const plan = normalizeRoutine(team.routine);
+  return `${routineLabel(plan)} · ${routineGear(plan)}\nDeadline: ${team.deadline} · Afspraak: ${team.feeLabel}`;
+}
+
+function previewPastedTeam() {
+  const invitation = extractJoinInviteFromText(document.querySelector("#onboard-group-code").value);
+  const team = invitation?.groupPayload;
+  const local = !invitation?.apiBase && !document.querySelector("#onboard-api-base").value.trim();
+  const ready = Boolean(local && team?.name && team?.id);
+  setText("#pasted-team", ready ? team.name + "\n" + inviteSummary(team) : "");
+  document.querySelector("#pasted-team").classList.toggle("hidden", !ready);
+  document.querySelector("#onboard-preview-group").classList.toggle("hidden", ready || local);
+}
+
 function enterOnboarding({ mode = "setup", returnTo = "home" } = {}) {
   state.onboardingMode = mode;
   state.onboardingReturnTo = returnTo;
@@ -1474,17 +1522,21 @@ function enterOnboarding({ mode = "setup", returnTo = "home" } = {}) {
   document.querySelector("#onboard-group-mode").classList.toggle("hidden", quickJoin);
   if (quickJoin) {
     setText("#invite-team-name", team.name);
-    setText("#invite-team-rules", `${routineLabel(normalizeRoutine(team.routine))} · 4 oefeningen vóór ${team.deadline} · Afspraak: ${team.feeLabel}`);
+    setText("#invite-team-rules", inviteSummary(team));
   }
 
   const backButton = document.querySelector("#onboard-back");
   const adding = state.onboardingComplete && mode !== "edit";
   screens.onboard.classList.toggle("adding-team", adding);
-  document.querySelector("#skip-onboarding").hidden = adding;
+  const trial = document.querySelector("#skip-onboarding");
+  trial.hidden = adding || quickJoin;
+  trial.classList.toggle("reset-settings", mode === "edit");
+  if (mode === "edit") document.querySelector("#onboard-form").append(trial);
+  else document.querySelector("#onboard-form").prepend(trial);
   if (backButton) backButton.classList.toggle("hidden", !state.onboardingComplete);
 
-  setText("#setup-title", quickJoin ? "Je bent uitgenodigd" : mode === "edit" ? "Profiel en groep" : adding ? "Groep toevoegen" : "Hoe wil je starten?");
-  setText("#skip-onboarding", mode === "edit" ? "Lokale instellingen wissen" : "Eerst zelf proberen");
+  setText("#setup-title", quickJoin ? "Je bent uitgenodigd" : mode === "edit" ? "Profiel en groep" : adding ? "Groep toevoegen" : "Train met vrienden");
+  setText("#skip-onboarding strong", mode === "edit" ? "Lokale instellingen wissen" : "Direct proberen");
 
   const nameField = document.querySelector("#onboard-name");
   const emailField = document.querySelector("#onboard-email");
@@ -1499,11 +1551,14 @@ function enterOnboarding({ mode = "setup", returnTo = "home" } = {}) {
   const draft = mode === "setup" && !invite?.join ? loadOnboardingDraft() : null;
 
   const fresh = mode === "setup" && !state.onboardingComplete;
-  if (nameField) nameField.value = draft?.name ?? (fresh && state.user.name === "Jij" ? "" : state.user.name);
+  if (nameField) nameField.value = draft?.name ?? (state.user.name === "Jij" ? "" : state.user.name);
+  nameField.closest("label").hidden = adding && Boolean(nameField.value);
+  updateTeamSuggestion();
   if (emailField) emailField.value = draft?.email || state.user.email || "";
   if (groupField) groupField.value = draft?.groupName ?? (fresh && state.group.name === "Jouw Pressure Team" ? "" : state.group.name);
   if (groupCodeField) groupCodeField.value = invite?.join || draft?.groupCode || "";
-  if (deadlineField) deadlineField.value = invite?.groupPayload?.deadline || draft?.deadline || state.group.deadline || "22:00";
+  deadlineField.value = draft?.deadline || state.group.deadline || "22:00";
+  if (!deadlineField.value) deadlineField.value = "22:00";
   if (feeField) feeField.value = invite?.groupPayload?.feeLabel || draft?.fee || state.group.feeLabel || "EUR 10";
   if (apiBaseField) apiBaseField.value = adding ? state.apiBase : invite?.apiBase || draft?.apiBase || state.apiBase || "";
   if (supabaseUrlField) supabaseUrlField.value = draft?.supabaseUrl || state.supabase.url || "";
@@ -1516,10 +1571,10 @@ function enterOnboarding({ mode = "setup", returnTo = "home" } = {}) {
   updateRulePreview();
   if (adding) groupField.value = "";
   if (invite?.join || mode === "join") state.onboardingGroupMode = "join";
-  else if (mode === "edit") state.onboardingGroupMode = "create";
+  else if (mode === "edit" || mode === "create") state.onboardingGroupMode = "create";
   else if (draft?.mode === "join" || draft?.mode === "create") state.onboardingGroupMode = draft.mode;
   const prefilledApiBase = normalizeApiBase(invite?.apiBase || draft?.apiBase || state.apiBase || "");
-  document.querySelector("#onboard-connections").open = Boolean(prefilledApiBase || supabaseUrlField?.value);
+  document.querySelector("#onboard-connections").open = Boolean(invite?.apiBase || (fresh && (prefilledApiBase || supabaseUrlField?.value)));
   refreshStorageNote();
   setOnboardingGroupMode(state.onboardingGroupMode || "create");
   setApiStatus(prefilledApiBase ? "neutral" : "bad", prefilledApiBase ? "Ongetest" : "Offline");
@@ -1534,7 +1589,8 @@ document.querySelector("#invite-change").addEventListener("click", () => {
   document.querySelector("#invite-confirm").classList.add("hidden");
   document.querySelector("#onboard-group-mode").classList.remove("hidden");
   document.querySelector("#onboard-group-code").value = "";
-  setText("#setup-title", "Stel je team in");
+  document.querySelector("#skip-onboarding").hidden = state.onboardingComplete;
+  setText("#setup-title", "Train met vrienden");
   setOnboardingGroupMode("join");
   document.querySelector("#onboard-group-code").focus();
 });
@@ -1542,7 +1598,9 @@ document.querySelector("#invite-change").addEventListener("click", () => {
 document.querySelector("#team-rules").addEventListener("change", updateRulePreview);
 document.querySelector("#onboard-group-code").addEventListener("input", () => {
   state.inviteGroupPayload = null;
+  previewPastedTeam();
 });
+document.querySelector("#onboard-api-base").addEventListener("input", previewPastedTeam);
 
 function refreshStorageNote() {
   const connected = document.querySelector("#onboard-api-base").value.trim() ||
@@ -1573,13 +1631,21 @@ function setOnboardingGroupMode(mode) {
   const fee = document.querySelector("#onboard-fee");
   const groupCode = document.querySelector("#onboard-group-code");
 
-  if (groupName) groupName.toggleAttribute("required", next === "create");
+  const creating = next === "create";
+  if (!creating) previewPastedTeam();
+  const editing = state.onboardingMode === "edit";
+  document.querySelector("#team-name-field").hidden = !creating;
+  groupName.disabled = !creating;
+  groupName.required = creating && editing;
+  document.querySelector("#team-name-field small").hidden = editing;
+  deadline.disabled = !creating || (editing && Boolean(state.group.joined));
+  groupCode.disabled = creating;
   if (deadline) deadline.toggleAttribute("required", next === "create");
   if (fee) fee.toggleAttribute("required", next === "create");
   if (groupCode) groupCode.toggleAttribute("required", next === "join");
 
-  setText("#onboard-submit", next === "join" ? "Aan groep deelnemen" :
-    state.onboardingMode === "edit" ? "Wijzigingen opslaan" : "Groep maken en starten");
+  setText("#onboard-submit", next === "join" ? "Meedoen" :
+    editing ? "Wijzigingen opslaan" : "Groep maken en starten");
 }
 
 function syncNav(activeName) {
@@ -1973,6 +2039,7 @@ function syncGroupUI() {
   }
   setText("#invite-preview-title", state.group.name);
   const action = state.group.joined ? "Bekijk routine" : "Routine wijzigen";
+  setText("#group-edit-current", state.group.joined ? "Groep bewerken" : "Groep & deadline");
   setText("#group-routine", action + " · " + routineLabel(normalizeRoutine(state.group.routine)));
   setText("#group-subtitle", `Elke dag vóór ${state.group.deadline}`);
   setText("#home-deadline", state.group.deadline);
@@ -2113,6 +2180,7 @@ function renderGroupSelector() {
   });
   container.replaceChildren(...rows);
   const open = groups.length * goal - completed;
+  document.querySelector("#switch-team").hidden = groups.length < 2;
   const firstName = String(state.user.name || "").trim().split(/\s+/)[0];
   setText("#overview-title", firstName && firstName !== "Jij" ? "Hey " + firstName + "!" : "Vandaag");
   setText("#dashboard-date", new Intl.DateTimeFormat("nl-NL", { weekday: "long", day: "numeric", month: "long" }).format(new Date()));
@@ -2129,9 +2197,8 @@ function toggleAddTeam(open) {
 }
 
 function updateRulePreview() {
-  const deadline = document.querySelector("#onboard-deadline").value;
   const fee = document.querySelector("#onboard-fee").value;
-  setText("#rules-preview", deadline + " · " + fee.replace("EUR ", "€") + " bij missen");
+  setText("#rules-preview", fee.replace("EUR ", "€") + " bij missen");
 }
 
 function hydrateFromStorage() {
@@ -2988,7 +3055,7 @@ function syncCreateScreenUI() {
 
     if (draft) {
       if (nameField instanceof HTMLInputElement && draft.name) nameField.value = draft.name;
-      if (deadlineField instanceof HTMLSelectElement && draft.deadline) deadlineField.value = draft.deadline;
+      if (draft.deadline) deadlineField.value = draft.deadline;
       if (feeField instanceof HTMLSelectElement && draft.feeLabel) feeField.value = draft.feeLabel;
       if (destinationField instanceof HTMLSelectElement && draft.destinationLabel) destinationField.value = draft.destinationLabel;
     }
@@ -2997,6 +3064,13 @@ function syncCreateScreenUI() {
   }
 
   if (!creatingNew) populateGroupForm();
+  const deadlineInput = document.querySelector("#deadline-input");
+  deadlineInput.disabled = !creatingNew && Boolean(state.group.joined);
+  const deadlineNote = document.querySelector("#deadline-note");
+  deadlineNote.hidden = creatingNew || (!deadlineInput.disabled && Boolean(state.apiBase));
+  deadlineNote.textContent = deadlineInput.disabled ? "De groepsmaker kiest de deadline." :
+    "Andere tijd gekozen? Deel na het opslaan de nieuwe groepslink.";
+  if (!deadlineInput.value) deadlineInput.value = "22:00";
   document.querySelector("#create-back").setAttribute("aria-label", creatingNew ? "Terug naar overzicht" : "Terug naar groep");
   const theme = creatingNew ? loadCreateDraft()?.theme : state.group.theme;
   showPicker("create-theme", validTheme(theme) ? theme : nextTheme());
@@ -4901,7 +4975,9 @@ document.querySelector("#switch-team").addEventListener("click", () => {
 
 document.querySelector("#join-another").addEventListener("click", () => {
   enterOnboarding({ mode: "join", returnTo: "home" });
-  document.querySelector("#onboard-group-code").focus();
+  const name = document.querySelector("#onboard-name");
+  if (name.value) document.querySelector("#onboard-group-code").focus();
+  else name.focus();
 });
 
 
@@ -5197,6 +5273,11 @@ document.querySelector("#import-groups-file")?.addEventListener("change", async 
 });
 
 document.querySelector("#group-selector-new")?.addEventListener("click", () => {
+  if (state.user.name === "Jij") {
+    enterOnboarding({ mode: "create", returnTo: "home" });
+    document.querySelector("#onboard-name").focus();
+    return;
+  }
   document.querySelector("#create-new-toggle").checked = true;
   state.createDraftHydrated = false;
   showScreen("create");
@@ -5612,7 +5693,7 @@ document.querySelector("#skip-onboarding")?.addEventListener("click", () => {
     return;
   }
 
-  resetToLocalSetup();
+  resetToLocalSetup(true);
   clearOnboardingDraft();
   state.onboardingComplete = true;
   persistCoreState();
@@ -5650,7 +5731,7 @@ document.querySelector("#onboard-form")?.addEventListener("submit", async (event
   const name = document.querySelector("#onboard-name")?.value?.trim() || "Jij";
   const email = document.querySelector("#onboard-email")?.value?.trim() || "";
   const mode = document.querySelector('input[name="onboardGroupMode"]:checked')?.value || "create";
-  const groupName = document.querySelector("#onboard-group-name")?.value?.trim() || "Nieuwe groep";
+  const groupName = document.querySelector("#onboard-group-name").value.trim() || suggestedTeamName();
   let groupCode = document.querySelector("#onboard-group-code")?.value?.trim() || "";
   const deadline = document.querySelector("#onboard-deadline")?.value || "22:00";
   const feeLabel = document.querySelector("#onboard-fee")?.value || "EUR 10";
@@ -5826,11 +5907,7 @@ document.querySelector("#onboard-form")?.addEventListener("submit", async (event
           state.group = { ...state.group, ...group, id: group.id, joinCode: groupCode };
           state.activeGroupId = group.id;
           await finalize();
-          showSheet({
-            label: "Invite",
-            title: "Je zit in de groep",
-            message: `${state.group.name} · Deel na het trainen je scorelink via de dagstand.`,
-          });
+          setLiveStatus("Je doet mee met " + state.group.name);
           return;
         }
         const localGroup = findLocalGroupByCode(groupCode);
@@ -5843,11 +5920,7 @@ document.querySelector("#onboard-form")?.addEventListener("submit", async (event
           };
           state.activeGroupId = localGroup.id;
           await finalize();
-          showSheet({
-            label: "Join",
-            title: "Je zit in de groep",
-            message: `${state.group.name} · Je kunt meteen beginnen.`,
-          });
+          setLiveStatus("Je doet mee met " + state.group.name);
           return;
         }
 
@@ -5867,11 +5940,7 @@ document.querySelector("#onboard-form")?.addEventListener("submit", async (event
       state.group = { ...state.group, ...group, id: group.id, joinCode: group.joinCode || groupCode };
       state.activeGroupId = group.id;
       await finalize();
-      showSheet({
-        label: "Join",
-        title: "Je zit in de groep",
-        message: `${state.group.name} · Deadline ${state.group.deadline}.`,
-      });
+      setLiveStatus("Je doet mee met " + state.group.name);
     } catch (error) {
       console.warn("join_backend_failed", error);
       showSheet({

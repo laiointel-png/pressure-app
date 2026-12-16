@@ -13,7 +13,7 @@ async function setup(page) {
 test("four templates, keyboard rep choice, restored draft and separate group plans", async ({ page }) => {
   await setup(page);
   const panel = page.locator("#onboard-routine");
-  await expect(panel.locator(".routine-options input")).toHaveCount(5);
+  await expect(panel.locator(".routine-options input")).toHaveCount(4);
   for (const [preset, first] of [["full", "Goblet squat"], ["legs", "Air squat"], ["duo", "Air squat"], ["home", "Air squat"]]) {
     await panel.locator('[value="' + preset + '"]').first().check();
     await expect(panel.locator(".routine-order li").first()).toContainText(first);
@@ -56,7 +56,7 @@ test("custom order and targets travel by invite, gate completion and stay fixed 
     await expect(friend.locator("#invite-team-rules")).toContainText("Eigen routine · 52 reps");
     await friend.fill("#onboard-name", "Sam");
     await friend.click("#onboard-submit");
-    await friend.click("#sheet-primary");
+    await expect(friend.locator("#screen-home")).toBeVisible();
     await friend.reload();
     await expect(friend.locator("#home-title")).toHaveText("Push-up");
     await expect(friend.locator("#next-exercise-copy")).toContainText("12 herhalingen");
@@ -86,6 +86,7 @@ test("custom order and targets travel by invite, gate completion and stay fixed 
   await page.click("#home-group-action");
   await page.click("#group-routine");
   await expect(page.locator("#create-routine")).toContainText("morgen");
+  await page.check('#create-routine input[value="preset"]');
   await page.check('#create-routine input[value="duo"]');
   await page.click("#create-group-form [type=submit]");
   await expect(page.locator("#sheet-title")).toHaveText("Routine opgeslagen");

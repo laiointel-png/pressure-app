@@ -51,11 +51,11 @@ test("daily overview isolates training, theme, edits and completion by group", a
   await expect(page.locator("#group-name-input")).toHaveValue("Noord");
   await page.fill("#group-name-input", "Noord & <Team>");
   await page.locator("#create-theme label").nth(4).click();
-  await page.selectOption("#deadline-input", "08:00");
+  await page.fill("#deadline-input", "08:15");
   await page.click("#create-group-form [type=submit]");
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-team-color", "paars");
-  await expect(north).toContainText("08:00");
+  await expect(north).toContainText("08:15");
   await expect(north).toContainText("Noord & <Team>");
   await expect(north).toContainText("1/4");
   for (const screen of ["home", "group", "rank", "profile", "billing"]) {
@@ -85,7 +85,7 @@ test("invitations do not add a placeholder or replace an existing team", async (
     await friend.goto(invite);
     await friend.fill("#onboard-name", "Sam");
     await friend.click("#onboard-submit");
-    await friend.click("#sheet-primary");
+    await expect(friend.locator("#action-sheet")).toBeHidden();
     await expect(friend.locator(".team-row")).toHaveCount(1);
     await expect(friend.locator(".team-row")).toContainText("Club");
     await startAnother(friend, "Avond");
@@ -98,7 +98,7 @@ test("invitations do not add a placeholder or replace an existing team", async (
     await expect(page.locator("#skip-onboarding")).toBeHidden();
     await page.fill("#onboard-group-code", link);
     await page.click("#onboard-submit");
-    await page.click("#sheet-primary");
+    await expect(page.locator("#screen-home")).toBeVisible();
     await page.reload();
     await expect(page.locator(".team-row")).toHaveCount(2);
     await expect(page.locator("#home-group-title")).toContainText("Avond");
@@ -140,10 +140,10 @@ test("onboarding previews the theme and persists it", async ({ page }) => {
   await page.goto(app + "#onboard");
   await page.fill("#onboard-name", "Noor");
   await page.fill("#onboard-group-name", "Morgen");
+  await page.click("#team-rules summary");
   await page.getByRole("radio", { name: /Vuur/ }).press("ArrowRight");
   await expect(page.locator("html")).toHaveAttribute("data-team-color", "groen");
-  await page.click("#team-rules summary");
-  await page.selectOption("#onboard-deadline", "08:00");
+  await page.fill("#onboard-deadline", "08:00");
   await page.click("#onboard-submit");
   await expect(page.locator("#screen-home")).toBeVisible();
   await page.reload();

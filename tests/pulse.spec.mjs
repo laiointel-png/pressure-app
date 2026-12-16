@@ -10,7 +10,6 @@ async function setup(page, name, invite) {
   await page.fill("#onboard-name", name);
   if (!invite) await page.fill("#onboard-group-name", "Ochtendclub");
   await page.click("#onboard-submit");
-  if (invite) await page.click("#sheet-primary");
   await expect(page.locator("#screen-home")).toBeVisible();
 }
 

@@ -11,7 +11,6 @@ test("onboarding create flow reaches home", async ({ page }) => {
   await page.goto("/#onboard");
 
   await page.locator("#onboard-name").fill("Test User");
-  await page.locator("#onboard-email").fill("test@example.com");
 
   await page.locator("#onboard-group-mode-create").check();
   await page.locator("#onboard-group-name").fill("Smoke Team");
@@ -24,7 +23,6 @@ test("onboarding create flow reaches home", async ({ page }) => {
 test("navigate to group and open invite sheet", async ({ page }) => {
   await page.goto("/#onboard");
   await page.locator("#onboard-name").fill("Test User");
-  await page.locator("#onboard-email").fill("test@example.com");
   await page.locator("#onboard-group-mode-create").check();
   await page.locator("#onboard-group-name").fill("Smoke Team");
   await page.locator("#onboard-submit").click();
@@ -44,7 +42,6 @@ test("navigate to group and open invite sheet", async ({ page }) => {
 test("product shell does not expose fixture names or demo labels", async ({ page }) => {
   await page.goto("/#onboard");
   await page.locator("#onboard-name").fill("Test User");
-  await page.locator("#onboard-email").fill("test@example.com");
   await page.locator("#onboard-group-mode-create").check();
   await page.locator("#onboard-group-name").fill("Smoke Team");
   await page.locator("#onboard-submit").click();
@@ -96,7 +93,6 @@ test("legacy local seed ids are replaced during onboarding", async ({ browser },
 
   await page.goto("/#onboard");
   await page.locator("#onboard-name").fill("Test User");
-  await page.locator("#onboard-email").fill("test@example.com");
   await page.locator("#onboard-group-mode-create").check();
   await page.locator("#onboard-group-name").fill("Smoke Team");
   await page.locator("#onboard-submit").click();
@@ -118,7 +114,6 @@ test("legacy local seed ids are replaced during onboarding", async ({ browser },
 test("camera local fallback shows trace UI and accept disabled until ready", async ({ page }) => {
   await page.goto("/#onboard");
   await page.locator("#onboard-name").fill("Test User");
-  await page.locator("#onboard-email").fill("test@example.com");
   await page.locator("#onboard-group-mode-create").check();
   await page.locator("#onboard-group-name").fill("Smoke Team");
   await page.locator("#onboard-submit").click();
@@ -159,7 +154,6 @@ test("camera requests front camera + stage is full-screen with UI toggle", async
 
   await page.goto("/#onboard");
   await page.locator("#onboard-name").fill("Test User");
-  await page.locator("#onboard-email").fill("test@example.com");
   await page.locator("#onboard-group-mode-create").check();
   await page.locator("#onboard-group-name").fill("Smoke Team");
   await page.locator("#onboard-submit").click();
@@ -209,7 +203,6 @@ test("onboarding supports keyboard selection and reveals invalid connection fiel
 test("billing page loads and stripe health pill exists", async ({ page }) => {
   await page.goto("/#onboard");
   await page.locator("#onboard-name").fill("Test User");
-  await page.locator("#onboard-email").fill("test@example.com");
   await page.locator("#onboard-group-mode-create").check();
   await page.locator("#onboard-group-name").fill("Smoke Team");
   await page.locator("#onboard-submit").click();

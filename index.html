@@ -50,26 +50,19 @@
             </div>
             <div>
               <h1 id="onboard-title">Samen trainen.<br><span>Elke dag.</span></h1>
-              <p>Vier oefeningen per groep, elke dag.</p>
+              <p>Vier oefeningen per dag. Solo of samen.</p>
             </div>
           </header>
 
           <form class="onboard-form" id="onboard-form">
-            <h2 id="setup-title">Stel je team in</h2>
+            <button class="quick-trial" id="skip-onboarding" type="button">
+              <strong>Direct proberen</strong><small>Zonder account of gewichten</small>
+            </button>
+            <h2 id="setup-title">Train met vrienden</h2>
             <div class="hidden" id="invite-confirm">
               <strong id="invite-team-name"></strong>
               <span id="invite-team-rules"></span>
               <button type="button" class="text-button" id="invite-change">Andere groep kiezen</button>
-            </div>
-            <div class="identity-fields">
-              <label>
-                <span>Jouw naam</span>
-                <input id="onboard-name" type="text" autocomplete="name" placeholder="Voornaam" pattern=".*\S.*" required />
-              </label>
-              <label>
-                <span>E-mail <small>(optioneel)</small></span>
-                <input id="onboard-email" type="email" autocomplete="email" placeholder="jij@voorbeeld.nl" />
-              </label>
             </div>
             <fieldset class="onboard-choice" id="onboard-group-mode">
               <legend class="sr-only">Groep</legend>
@@ -79,27 +72,29 @@
               </label>
               <label class="choice-row">
                 <input id="onboard-group-mode-join" type="radio" name="onboardGroupMode" value="join" />
-                <span>Via link</span>
+                <span>Meedoen via link</span>
               </label>
             </fieldset>
-            <div id="onboard-create-fields">
+            <div class="identity-fields">
               <label>
-                <span>Groepsnaam</span>
-                <input id="onboard-group-name" type="text" autocomplete="off" placeholder="Bijv. Team Noord" pattern=".*\S.*" required />
+                <span>Voornaam</span>
+                <input id="onboard-name" type="text" autocomplete="given-name" placeholder="Jouw naam" pattern=".*\S.*" required />
               </label>
-              <fieldset class="team-picker" id="onboard-theme"><legend>Kleur en icoon</legend></fieldset>
+              <label id="team-name-field">
+                <span>Groepsnaam <small>(optioneel)</small></span>
+                <input id="onboard-group-name" type="text" autocomplete="off" placeholder="Mijn team" pattern=".*\S.*" />
+              </label>
+            </div>
+            <div id="onboard-create-fields">
               <details id="onboard-routine" class="routine fold"></details>
+              <label class="daily-deadline">
+                <span>Dagelijkse deadline</span>
+                <input id="onboard-deadline" type="time" value="22:00" required />
+              </label>
               <details id="team-rules" class="fold">
-                <summary>Dagafspraak <span id="rules-preview"></span></summary>
+                <summary>Kleur en afspraken <span id="rules-preview"></span></summary>
+                <fieldset class="team-picker" id="onboard-theme"><legend>Kleur en icoon</legend></fieldset>
                 <div class="onboard-row">
-                <label>
-                  <span>Deadline</span>
-                  <select id="onboard-deadline" required>
-                    <option>22:00</option>
-                    <option>20:00</option>
-                    <option>08:00</option>
-                  </select>
-                </label>
                 <label>
                   <span>Bij missen</span>
                   <select id="onboard-fee" required>
@@ -125,14 +120,18 @@
                 <small class="field-hint" id="onboard-group-code-hint">Gebruik de volledige link uit je groepschat.</small>
               </label>
               <button class="secondary-button full-width" id="onboard-preview-group" type="button">Bekijk de afspraken</button>
+              <p id="pasted-team" class="hidden" role="status"></p>
             </div>
             <p class="field-hint" id="storage-note">Je start lokaal. Er wordt niets afgeschreven.</p>
             <p class="submit-status" id="onboard-submit-status" role="status"></p>
             <button class="primary-button full-width" id="onboard-submit" type="submit">Groep maken en starten</button>
-            <button class="text-button full-width" id="skip-onboarding" type="button">Eerst zelf proberen</button>
             <details class="connections" id="onboard-connections">
-              <summary>Geavanceerde instellingen</summary>
+              <summary>E-mail en geavanceerde instellingen</summary>
               <div class="connection-fields">
+                <label>
+                  <span>E-mail <small>(optioneel)</small></span>
+                  <input id="onboard-email" type="email" autocomplete="email" placeholder="jij@voorbeeld.nl" />
+                </label>
                 <label>
                   <span>Backend API (optioneel)</span>
                   <input
@@ -218,7 +217,7 @@
             </div>
             <div class="team-heading">
               <h2 id="group-selector-title">Mijn groepen</h2>
-              <button id="add-toggle" type="button" aria-expanded="false" aria-controls="add-team">+ Groep</button>
+              <button id="add-toggle" type="button" aria-expanded="false" aria-controls="add-team">+ Nieuwe groep</button>
             </div>
             <div id="add-team" hidden>
               <button id="group-selector-new" type="button">Groep maken</button>
@@ -326,7 +325,7 @@
           </header>
 
           <div class="manage-team">
-            <button class="secondary-button" id="group-edit-current" type="button">Groep bewerken</button>
+            <button class="secondary-button" id="group-edit-current" type="button">Groep &amp; deadline</button>
             <button class="secondary-button" id="switch-team" type="button">Groep wisselen</button>
           </div>
           <button type="button" class="routine-link" id="group-routine"></button>
@@ -849,13 +848,10 @@
             <input id="create-new-toggle" type="checkbox" checked hidden />
             <fieldset class="team-picker" id="create-theme"><legend>Kleur en icoon</legend></fieldset>
             <details id="create-routine" class="routine fold"></details>
-            <label>
-              <span>Deadline</span>
-              <select id="deadline-input">
-                <option>22:00</option>
-                <option>20:00</option>
-                <option>08:00</option>
-              </select>
+            <label class="daily-deadline">
+              <span>Dagelijkse deadline</span>
+              <input id="deadline-input" type="time" value="22:00" required />
+              <small id="deadline-note" hidden></small>
             </label>
             <label>
               <span>Bij een gemiste training</span>
