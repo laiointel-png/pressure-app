@@ -1153,7 +1153,7 @@ function isSheetOpen() {
 }
 
 function setSheetBackdropState(open) {
-  document.querySelectorAll(".screen, .bottom-nav").forEach((node) => {
+  document.querySelectorAll(".screen, .bottom-nav, #pulse-toast").forEach((node) => {
     if (!(node instanceof HTMLElement)) return;
     if (node.id === "action-sheet") return;
     if (open) {
@@ -1229,6 +1229,7 @@ function closeSheet() {
 }
 
 function resetToLocalSetup() {
+  window.pressurePulse?.disconnect();
   saveModel({ scoreBook: null });
   state.user = { ...state.user, name: "Jij", email: "", initial: "Y" };
   state.group = { ...state.group, name: "Jouw Pressure Team", deadline: "22:00", feeLabel: "EUR 10", membersCount: 1 };
@@ -1316,11 +1317,19 @@ function enterOnboarding({ mode = "setup", returnTo = "home" } = {}) {
   state.onboardingReturnTo = returnTo;
   const invite = state.pendingInvite;
   state.inviteGroupPayload = invite?.groupPayload || null;
+  const team = state.inviteGroupPayload;
+  const quickJoin = Boolean(invite?.join && team?.name && team?.id && !invite.apiBase && !state.apiBase);
+  document.querySelector("#invite-confirm").classList.toggle("hidden", !quickJoin);
+  document.querySelector("#onboard-group-mode").classList.toggle("hidden", quickJoin);
+  if (quickJoin) {
+    setText("#invite-team-name", team.name);
+    setText("#invite-team-rules", `4 oefeningen vóór ${team.deadline} · Afspraak: ${team.feeLabel}`);
+  }
 
   const backButton = document.querySelector("#onboard-back");
   if (backButton) backButton.classList.toggle("hidden", mode !== "edit");
 
-  setText("#setup-title", mode === "edit" ? "Profiel en groep" : "Stel je team in");
+  setText("#setup-title", quickJoin ? "Je bent uitgenodigd" : mode === "edit" ? "Profiel en groep" : "Stel je team in");
   setText("#skip-onboarding", mode === "edit" ? "Lokale instellingen wissen" : "Eerst zelf proberen");
 
   const nameField = document.querySelector("#onboard-name");
@@ -1358,6 +1367,16 @@ function enterOnboarding({ mode = "setup", returnTo = "home" } = {}) {
   state.pendingInvite = null;
 }
 
+document.querySelector("#invite-change").addEventListener("click", () => {
+  state.inviteGroupPayload = null;
+  document.querySelector("#invite-confirm").classList.add("hidden");
+  document.querySelector("#onboard-group-mode").classList.remove("hidden");
+  document.querySelector("#onboard-group-code").value = "";
+  setText("#setup-title", "Stel je team in");
+  setOnboardingGroupMode("join");
+  document.querySelector("#onboard-group-code").focus();
+});
+
 function refreshStorageNote() {
   const connected = document.querySelector("#onboard-api-base").value.trim() ||
     document.querySelector("#onboard-supabase-url").value.trim();
@@ -1378,7 +1397,8 @@ function setOnboardingGroupMode(mode) {
   const createFields = document.querySelector("#onboard-create-fields");
   const joinFields = document.querySelector("#onboard-join-fields");
   if (createFields) createFields.classList.toggle("hidden", next !== "create");
-  if (joinFields) joinFields.classList.toggle("hidden", next !== "join");
+  if (joinFields) joinFields.classList.toggle("hidden", next !== "join" ||
+    !document.querySelector("#invite-confirm").classList.contains("hidden"));
 
   const groupName = document.querySelector("#onboard-group-name");
   const deadline = document.querySelector("#onboard-deadline");
@@ -1475,6 +1495,7 @@ function showScreen(name) {
   } else if (frame) {
     frame.classList.remove("camera-ui-hidden");
   }
+  window.pressurePulse?.refresh();
 }
 
 function syncCameraUiVisibility() {
@@ -1746,10 +1767,11 @@ function updateHome() {
 
 function syncGroupUI() {
   loadWorkout();
+  window.pressurePulse?.refresh();
   setText("#home-group-title", state.group.name);
   setText("#group-title", state.group.name);
   setText("#invite-preview-title", state.group.name);
-  setText("#group-subtitle", `${state.group.membersCount} ${state.group.membersCount === 1 ? "lid" : "leden"} · vóór ${state.group.deadline}`);
+  setText("#group-subtitle", `Elke dag vóór ${state.group.deadline}`);
   setText("#home-deadline", state.group.deadline);
   setText("#home-fee", state.group.feeLabel);
   setText("#penalty-home-copy", `Je afspraak is ${state.group.feeLabel} bij minder dan vier oefeningen voor ${state.group.deadline}. Zonder betaalinstellingen wordt niets afgeschreven.`);
@@ -2111,7 +2133,9 @@ function renderMemberList() {
     const message = offline ? "Offline · laatst bekende stand" : "De dagstand ververst elke 15 seconden.";
     if (document.querySelector("#group-backend-status").textContent !== message) setGroupBackendStatus(message);
   }
-  setText("#group-subtitle", `${roster.length} ${roster.length === 1 ? "lid" : "leden"} · vóór ${state.group.deadline}`);
+  setText("#group-subtitle", state.apiBase
+    ? `${roster.length} ${roster.length === 1 ? "lid" : "leden"} · vóór ${state.group.deadline}`
+    : `Elke dag vóór ${state.group.deadline}`);
   const signature = JSON.stringify([state.group.id, state.user.id, roster]);
   if (container.dataset.snapshot === signature) return;
   container.dataset.snapshot = signature;
@@ -2142,7 +2166,7 @@ function renderMemberList() {
     setText("#group-hero-title", remaining ? "Jij bent aan zet" : "Je check is klaar");
     return;
   }
-  setText("#group-hero-title", !remaining ? "Iedereen is klaar!" : remaining === 1 ? "Nog één te gaan" : `${remaining} mensen trainen nog`);
+  setText("#group-hero-title", !remaining ? "Iedereen is klaar!" : remaining === 1 ? "Nog één te gaan" : `${remaining} nog niet klaar`);
 }
 
 async function upsertCheckinToBackend({ silent = true } = {}) {
@@ -3053,7 +3077,9 @@ async function detectFrame() {
       const now = performance.now();
       const result = vision.poseLandmarker.detectForVideo(video, now);
       vision.lastPoseLandmarks = result.landmarks?.[0] || [];
+      const previousPhase = vision.counter.expected;
       vision.counter.observe(currentExercise().movement, vision.lastPoseLandmarks, video.videoWidth / video.videoHeight, now);
+      if (previousPhase === "bottom" && vision.counter.expected === "return") window.pressurePulse?.moving();
       state.visionMode = "pose";
     } catch (error) {
       console.warn("pose_detection_failed", error);
@@ -4527,18 +4553,6 @@ document.querySelector("#menu-button").addEventListener("click", () => {
   });
 });
 
-document.querySelector("#notifications-button").addEventListener("click", () => {
-  const left = remainingChecks();
-  showSheet({
-    label: "Meldingen",
-    title: left ? "Je hebt nog checks open" : "Je bent vandaag klaar",
-    message: left
-      ? `Nog ${left} check${left === 1 ? "" : "s"} voor je workout telt. Team reminders verschijnen hier zodra leden zijn toegevoegd.`
-      : "Je streak is beschermd. Nieuwe teamupdates verschijnen hier zodra je groep actief is.",
-    primary: "Open groep",
-    onPrimary: () => showScreen("group"),
-  });
-});
 
 document.querySelector("#invite-button").addEventListener("click", copyCurrentInviteLink);
 document.querySelector("#invite-team").addEventListener("click", copyCurrentInviteLink);

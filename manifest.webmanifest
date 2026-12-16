@@ -1,0 +1,9 @@
+{
+  "name": "Pressure",
+  "short_name": "Pressure",
+  "start_url": "./",
+  "display": "standalone",
+  "theme_color": "#08080c",
+  "background_color": "#08080c",
+  "icons": [{ "src": "./assets/pressure.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

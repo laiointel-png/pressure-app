@@ -1,0 +1,11 @@
+{
+  "name": "pressure-presence",
+  "private": true,
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test server.test.mjs"
+  },
+  "dependencies": {
+    "web-push": "3.6.7"
+  }
+}

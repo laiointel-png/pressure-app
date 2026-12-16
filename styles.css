@@ -2667,3 +2667,96 @@ input:focus-visible {
   outline: 3px solid var(--orange);
   outline-offset: 2px;
 }
+
+#invite-confirm {
+  display: grid;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--green-soft);
+  overflow-wrap: anywhere;
+  gap: 6px;
+}
+#invite-team-name { font-size: 19px; }
+#invite-team-rules { font-size: 14px; }
+#invite-change { min-height: 44px; justify-self: start; color: var(--green); }
+
+.pulse-strip, .pulse summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 46px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pulse-strip {
+  flex-shrink: 0;
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.pulse-strip::after { content: "›"; font-size: 22px; }
+.pulse-strip.online, .pulse .online { color: var(--green); }
+.pulse .training { color: #ff916f; }
+.pulse summary::-webkit-details-marker { display: none; }
+.pulse summary::after { content: "+"; color: var(--orange); font-size: 22px; }
+.pulse details[open] summary::after { content: "−"; }
+.pulse summary:focus-visible { outline: 2px solid var(--orange); }
+.pulse { overflow-wrap: anywhere; padding-bottom: 4px; }
+.pulse .pulse-row, #pulse-members li, .pulse label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pulse h2 { font-size: 19px; margin: 0; }
+.pulse span { flex-shrink: 0; color: var(--muted); font-size: 12px; font-weight: 700; }
+.pulse p { font-size: 14px; color: var(--muted); margin: 10px 0 14px; }
+.pulse p:empty { margin: 0; }
+.pulse .pulse-row button { flex: 1; padding: 10px 5px; font-size: 14px; min-height: 46px; }
+.pulse details { margin-top: 12px; border-top: 1px solid var(--line-strong); }
+.pulse details button { width: 100%; margin-bottom: 10px; }
+.pulse label { justify-content: start; font-size: 15px; min-height: 42px; }
+.pulse input[type="checkbox"] { width: 21px; height: 21px; accent-color: var(--orange); }
+#pulse-url {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 10px 12px;
+  background: var(--soft);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  color: var(--text);
+  font: inherit;
+}
+#pulse-members { list-style: none; margin: 0; padding: 0; }
+#pulse-members li { font-size: 16px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+#pulse-error { color: #ffa08a; }
+.pulse [hidden], #pulse-toast[hidden] { display: none; }
+#pulse-toast {
+  position: absolute;
+  z-index: 20;
+  bottom: calc(var(--nav-zone) + 8px);
+  inset-inline: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 4px 10px 14px;
+  border: 1px solid var(--green);
+  border-radius: 18px;
+  background: #10251c;
+  box-shadow: var(--shadow);
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+#pulse-toast button { min-height: 44px; min-width: 44px; flex-shrink: 0; }
+#pulse-join { margin-left: auto; color: var(--black); background: var(--green); border-radius: 12px; padding: 8px; }
+#pulse-dismiss { color: var(--text); font-size: 22px; background: transparent; }

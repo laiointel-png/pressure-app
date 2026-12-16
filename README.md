@@ -14,6 +14,14 @@ Live preview: https://laiointel-png.github.io/pressure-app/
 - Payment-safe beta model: subscription + platform miss fee, no cash pot, no wallet, no winner payout
 - Group creation form, payment model choices, setup simulation, and transparent fee ledger
 
+## Training together
+
+Group invitations show the team and daily agreement before signup. The group card
+can share a challenge in chat without any server. Online members, movement-triggered
+alerts and opt-in Web Push use the [separate single-group service](backend/presence/README.md).
+GitHub Pages hosts only the client. Before the full Playwright suite run
+`npm ci` and `npm ci --prefix backend/presence`.
+
 ## Preview locally
 
 ```bash

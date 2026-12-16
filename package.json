@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "verify": "node --check script.js && node scripts/a11y_check.mjs",
+    "verify": "node --check script.js && node --check assets/pulse.js && node --check sw.js && node --check backend/presence/server.mjs && node scripts/a11y_check.mjs",
     "serve": "python3 -m http.server 5173",
     "test:smoke": "node scripts/run_playwright.mjs",
     "test:smoke:headed": "node scripts/run_playwright.mjs --headed",

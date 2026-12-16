@@ -8,6 +8,7 @@
       content="Pressure is een accountability fitness app waar workouts pas meetellen na live camera checks."
     />
     <title>Pressure - Workout Accountability</title>
+    <link rel="manifest" href="./manifest.webmanifest?v=dev" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -55,6 +56,11 @@
 
           <form class="onboard-form" id="onboard-form">
             <h2 id="setup-title">Stel je team in</h2>
+            <div class="hidden" id="invite-confirm">
+              <strong id="invite-team-name"></strong>
+              <span id="invite-team-rules"></span>
+              <button type="button" class="text-button" id="invite-change">Andere groep kiezen</button>
+            </div>
             <div class="identity-fields">
               <label>
                 <span>Jouw naam</span>
@@ -196,7 +202,7 @@
               <strong>PRESSURE</strong>
               <span id="home-group-title">Jouw Pressure Team</span>
             </div>
-            <button class="icon-button" id="notifications-button" type="button" aria-label="Meldingen">
+            <button class="icon-button" id="notifications-button" type="button" aria-label="Groepsmeldingen instellen">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
                 <path d="M10 21h4" />
@@ -220,6 +226,7 @@
             </button>
           </section>
 
+          <button id="pulse-home" type="button" class="pulse-strip"></button>
           <section class="workout-list" aria-labelledby="trace-title">
             <div class="section-title row">
               <h2 id="trace-title">Je oefeningen</h2>
@@ -286,15 +293,15 @@
 
           <section class="content-card" aria-labelledby="feed-title">
             <div class="section-title">
-              <span class="section-label">Live feed</span>
-              <h2 id="feed-title">Wat je groep ziet</h2>
+              <span class="section-label">Op dit toestel</span>
+              <h2 id="feed-title">Je activiteit</h2>
             </div>
             <div class="feed-list" id="feed-list">
               <article class="feed-row" data-empty-feed="true">
                 <div class="avatar">P</div>
                 <div>
                   <strong>Nog geen groepsupdates</strong>
-                  <span>Nodig je team uit; live checks verschijnen hier zodra iemand start of afrondt.</span>
+                  <span>Rond je eerste oefening af en deel je stand met je groep.</span>
                 </div>
                 <small>klaar</small>
               </article>
@@ -321,11 +328,43 @@
             </button>
           </header>
 
-	          <section class="hero-card group-hero">
+          <section class="content-card pulse" aria-labelledby="pulse-title">
+            <div class="pulse-row">
+              <h2 id="pulse-title">Samen trainen</h2>
+              <span id="pulse-stat" role="status">Niet verbonden</span>
+            </div>
+            <ul id="pulse-members" aria-label="Nu online"></ul>
+            <p id="pulse-note">Daag je vrienden uit in de groepschat of zet je online status aan.</p>
+            <div class="pulse-row">
+              <button class="primary-button" id="pulse-go" type="button">Start training</button>
+              <button class="secondary-button" id="pulse-share" type="button">Daag ze uit</button>
+            </div>
+            <details id="pulse-settings">
+              <summary>Online status en meldingen</summary>
+              <div id="pulse-setup">
+                <p>Vraag om de livelink in jullie groepschat. Open die op dit toestel, dan staat het adres hier al ingevuld.</p>
+                <label for="pulse-url">Liveverbinding van je groep</label>
+                <input type="url" autocomplete="off" id="pulse-url" placeholder="https://…" aria-describedby="pulse-help" />
+                <p id="pulse-help">Gebruik alleen de server van je groepsbeheerder. Je deelt je voornaam, online status en of je traint of klaar bent. Geen camerabeelden.</p>
+                <button class="secondary-button" id="pulse-enable" type="button">Deel mijn status</button>
+              </div>
+              <div id="pulse-connected" hidden>
+                <p id="pulse-host"></p>
+                <label><input id="pulse-alerts" type="checkbox" /> Meld als iemand begint</label>
+                <p id="pulse-info"></p>
+                <button type="button" class="secondary-button" id="pulse-push">Ook bij gesloten app</button>
+                <button type="button" class="secondary-button" id="pulse-link">Deel liveverbinding</button>
+                <button type="button" class="secondary-button" id="pulse-off">Stop met delen</button>
+              </div>
+              <p id="pulse-error" role="alert"></p>
+            </details>
+          </section>
+
+          <section class="hero-card group-hero">
 	            <div class="hero-copy">
 	              <span class="section-label">Groepsstatus</span>
 	              <h1 id="group-hero-title">Jij bent als eerste aan zet</h1>
-	              <p>Deel eerst de groepslink. Kijk daarna bij de dagstand hoe ver iedereen is.</p>
+	              <p>Nodig vrienden uit of vergelijk jullie scores van vandaag.</p>
 	            </div>
 	            <div class="hero-actions">
 	              <button class="primary-button" id="invite-team" type="button">Uitnodigingslink kopiëren</button>
@@ -886,6 +925,11 @@
           </section>
         </section>
 
+        <aside id="pulse-toast" aria-label="Groepsmelding" hidden>
+          <div role="status" id="pulse-message"></div>
+          <button type="button" id="pulse-join">Train mee</button>
+          <button type="button" aria-label="Melding sluiten" id="pulse-dismiss">×</button>
+        </aside>
         <nav class="bottom-nav" aria-label="Hoofdnavigatie">
           <button class="active" data-screen-target="home" type="button" aria-current="page">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -942,5 +986,6 @@
     <script src="./assets/movement.js?v=dev"></script>
     <script src="./assets/exercise-examples.js?v=dev"></script>
     <script src="./script.js?v=dev"></script>
+    <script src="./assets/pulse.js?v=dev"></script>
   </body>
 </html>
