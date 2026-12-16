@@ -28,7 +28,7 @@ test("daily overview isolates training, theme, edits and completion by group", a
   await page.click("#open-camera");
   await expect(page.locator(".camera-caption .team-label")).toContainText("Noord");
   await page.evaluate(() => {
-    vision.counter.count = 3;
+    vision.counter.count = 10;
     updateTraceGateUI();
   });
   await page.click("#simulate-verify");

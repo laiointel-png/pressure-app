@@ -89,6 +89,7 @@ function loadCreateDraft() {
     return {
       name: String(parsed.name || "").trim(),
       theme: parsed.theme,
+      routine: parsed.routine,
       deadline: String(parsed.deadline || "").trim(),
       feeLabel: String(parsed.feeLabel || "").trim(),
       destinationLabel: String(parsed.destinationLabel || "").trim(),
@@ -435,6 +436,7 @@ function normalizeBackendGroup(raw) {
   return {
     id,
     name: raw.name || "Nieuwe groep",
+    routine: normalizeRoutine(raw.routine ?? state.groups[id]?.routine),
     deadline: raw.deadline || "22:00",
     feeLabel: raw.feeLabel || raw.fee_label || "EUR 10",
     destinationLabel: raw.destinationLabel || raw.destination_label || "Platform fee, geen cash-out",
@@ -514,7 +516,7 @@ function ensureSelfMemberLocal() {
 function setActiveGroup(groupId) {
   const next = state.groups[groupId];
   if (!next) return;
-  state.group = { ...state.group, ...next, id: groupId };
+  state.group = { ...next, id: groupId };
   state.activeGroupId = groupId;
   ensureSelfMemberLocal();
   persistCoreState();
@@ -601,7 +603,8 @@ function currentInviteGroupSnapshot({ groupId } = {}) {
   const destinationLabel = String(fromForm.destinationLabel || fallback.destinationLabel || "Platform fee, geen cash-out").trim();
 
   const theme = screens.create.classList.contains("active") ? selectedTheme("create-theme") : fallback.theme;
-  return { v: 1, id, theme, name, deadline, feeLabel, destinationLabel };
+  const routine = screens.create.classList.contains("active") ? selectedRoutine("create") : normalizeRoutine(fallback.routine);
+  return { v: 1, id, theme, routine, name, deadline, feeLabel, destinationLabel };
 }
 
 function buildJoinInviteLink({ groupId, joinCode, apiBase = "" } = {}) {
@@ -1075,7 +1078,7 @@ const vision = {
 const poseModelUrl =
   "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task";
 
-const exercises = [
+const exerciseLibrary = [
   {
     title: "Goblet squat",
     movement: "squat",
@@ -1133,6 +1136,152 @@ const exercises = [
     cues: ["Romp blijft rechtop", "Voorste knie boven de enkel", "Stap gecontroleerd door"],
   },
 ];
+
+const repChoices = [10, 12, 15, 20];
+const routineTemplates = [
+  { id: "full", icon: "💪", name: "Full body", gear: "Met dumbbells", order: ["squat", "hinge", "pushup", "lunge"] },
+  { id: "home", icon: "🏠", name: "Thuis", gear: "Zonder gewichten", order: ["air", "pushup", "morning", "lunge"] },
+  { id: "legs", icon: "🦵", name: "Benen", gear: "Met dumbbells", order: ["air", "hinge", "lunge", "squat"] },
+  { id: "duo", icon: "⚡", name: "Dubbele ronde", gear: "2× squat + push-up", order: ["air", "pushup", "air", "pushup"] },
+];
+exerciseLibrary.push(
+  {
+    ...exerciseLibrary[0], id: "air", title: "Air squat", equipment: "body weight", datasetId: null,
+    instruction: "Sta met je voeten op schouderbreedte. Zak door je knieën en kom weer helemaal rechtop.",
+  },
+  {
+    ...exerciseLibrary[1], id: "morning", title: "Good morning", equipment: "body weight", datasetId: null,
+    instruction: "Houd je knieën licht gebogen, schuif je heupen naar achteren en buig voorover. Kom weer rechtop.",
+  },
+);
+const exerciseById = new Map(exerciseLibrary.map(item => [item.id || item.movement, item]));
+
+function templateRoutine(template, reps = 10) {
+  return { preset: template.id, steps: template.order.map(id => ({ id, reps })) };
+}
+
+function normalizeRoutine(raw) {
+  const steps = raw?.steps;
+  if (!Array.isArray(steps) || steps.length !== 4 ||
+      !steps.every(step => exerciseById.has(step?.id) && repChoices.includes(step.reps))) {
+    return templateRoutine(routineTemplates[0]);
+  }
+  const template = routineTemplates.find(item => item.id === raw.preset &&
+    steps.every((step, index) => step.id === item.order[index] && step.reps === steps[0].reps));
+  return { preset: template?.id || "custom", steps: steps.map(({ id, reps }) => ({ id, reps })) };
+}
+
+function routineName(routine) {
+  return routineTemplates.find(item => item.id === routine.preset)?.name || "Eigen routine";
+}
+
+function routineLabel(routine) {
+  const first = routine.steps[0].reps;
+  const amount = routine.steps.every(step => step.reps === first)
+    ? "4 × " + first
+    : routine.steps.reduce((sum, step) => sum + step.reps, 0) + " reps";
+  return routineName(routine) + " · " + amount;
+}
+
+function trainingSteps(routine) {
+  return routine.steps.map(step => ({ ...exerciseById.get(step.id), reps: step.reps }));
+}
+
+let exercises = trainingSteps(normalizeRoutine());
+
+function selectedRoutine(form) {
+  return normalizeRoutine(document.getElementById(form + "-routine").routine);
+}
+
+function showRoutinePicker(form, source, editing) {
+  const panel = document.getElementById(form + "-routine");
+  const readOnly = editing && state.group.joined;
+  const locked = editing && checksFor(state.group) > 0;
+  panel.open = false;
+  panel.routine = normalizeRoutine(source);
+  const option = (value, label) => `<option value="${value}">${label}</option>`;
+  const exerciseOptions = Array.from(exerciseById, ([id, item]) => option(id, item.title)).join("");
+  const repOptions = repChoices.map(amount => option(amount, amount + "×")).join("");
+  panel.innerHTML = `
+    <summary>Routine <b></b></summary>
+    <div class="routine-body">
+      ${readOnly ? "" : `
+        <fieldset class="routine-options">
+          <legend>Kies je training</legend>
+          ${routineTemplates.map(item => `
+            <label>
+              <input type="radio" name="${form}-plan" value="${item.id}">
+              <i aria-hidden="true">${item.icon}</i><strong>${item.name}</strong><small>${item.gear}</small>
+            </label>`).join("")}
+          <label class="custom-plan"><input type="radio" name="${form}-plan" value="custom">Zelf samenstellen</label>
+        </fieldset>
+        <fieldset class="routine-amounts">
+          <legend>Herhalingen per oefening</legend>
+          ${repChoices.map(amount => `<label><input type="radio" name="${form}-amount" value="${amount}">${amount}</label>`).join("")}
+        </fieldset>
+        <div class="routine-custom">
+          <p>Kies per stap een oefening en het aantal herhalingen.</p>
+          ${panel.routine.steps.map((step, index) => `
+            <div class="routine-step">
+              <b>${index + 1}</b>
+              <select aria-label="Oefening ${index + 1}" data-index="${index}" data-field="id">${exerciseOptions}</select>
+              <select aria-label="Herhalingen oefening ${index + 1}" data-index="${index}" data-field="reps">${repOptions}</select>
+            </div>`).join("")}
+        </div>`}
+      <ol class="routine-order"></ol>
+      <div role="status" class="routine-total"></div>
+      ${readOnly ? "<p>De groepsmaker kiest de routine.</p>" : ""}
+      ${locked ? "<p>Je bent al begonnen. Voor jou gaat een nieuwe routine morgen in.</p>" : ""}
+      ${editing && !readOnly && !state.apiBase ? "<p>Deel na het opslaan een nieuwe groepslink met je vrienden.</p>" : ""}
+    </div>`;
+  function refresh() {
+    const routine = panel.routine;
+    const custom = routine.preset === "custom" && !readOnly;
+    const steps = trainingSteps(routine);
+    panel.querySelector("summary b").textContent = routineLabel(routine);
+    if (!readOnly) {
+      panel.querySelector(`input[value="${routine.preset}"]`).checked = true;
+      panel.querySelector(".routine-custom").hidden = !custom;
+      panel.querySelector(".routine-amounts").hidden = custom;
+      panel.querySelector(`input[value="${routine.steps[0].reps}"]`).checked = true;
+      panel.querySelectorAll("select").forEach(select => {
+        select.value = routine.steps[select.dataset.index][select.dataset.field];
+      });
+    }
+    const order = panel.querySelector(".routine-order");
+    order.hidden = custom;
+    order.innerHTML = steps.map(item => `<li>${item.title}<b>${item.reps}×</b></li>`).join("");
+    const gear = steps.some(item => item.equipment === "dumbbell") ? "Dumbbells" : "Eigen gewicht";
+    const total = steps.reduce((sum, item) => sum + item.reps, 0);
+    panel.querySelector(".routine-total").textContent = total + " herhalingen · " + gear;
+  }
+  panel.ontoggle = () => {
+    if (panel.open && !panel.closest(".routine-only")) panel.scrollIntoView({ block: "nearest" });
+  };
+  panel.onchange = event => {
+    if (readOnly) return;
+    const input = event.target;
+    const routine = panel.routine;
+    if (input instanceof HTMLSelectElement) {
+      const step = routine.steps[input.dataset.index];
+      if (input.dataset.field === "reps") step.reps = Number(input.value);
+      else step.id = input.value;
+    } else if (input.value === "custom") {
+      routine.preset = "custom";
+    } else {
+      const template = routineTemplates.find(item => item.id === input.value);
+      if (template) panel.routine = templateRoutine(template, routine.steps[0].reps);
+      else routine.steps.forEach(step => { step.reps = Number(input.value); });
+    }
+    refresh();
+    if (form === "onboard") scheduleOnboardingDraftSave();
+    else {
+      scheduleCreateDraftSave();
+      updateInvitePreview();
+    }
+  };
+  refresh();
+}
 
 function setLiveStatus(message) {
   const liveStatus = document.querySelector("#live-status");
@@ -1230,6 +1379,8 @@ function resetToLocalSetup() {
   saveModel({ scoreBook: null });
   state.user = { ...state.user, name: "Jij", email: "", initial: "Y" };
   state.group = { ...state.group, name: "Jouw Pressure Team", deadline: "22:00", feeLabel: "EUR 10", membersCount: 1 };
+  state.group.routine = normalizeRoutine();
+  state.group.joined = false;
   state.groups = {};
   state.activeGroupId = state.group.id;
   upsertGroup(state.group);
@@ -1286,6 +1437,7 @@ function scheduleOnboardingDraftSave() {
       email: String(emailField?.value || "").trim(),
       groupName: String(groupField?.value || "").trim(),
       theme: selectedTheme("onboard-theme"),
+      routine: selectedRoutine("onboard"),
       groupCode: String(groupCodeField?.value || "").trim(),
       deadline: String(deadlineField?.value || "").trim(),
       fee: String(feeField?.value || "").trim(),
@@ -1322,7 +1474,7 @@ function enterOnboarding({ mode = "setup", returnTo = "home" } = {}) {
   document.querySelector("#onboard-group-mode").classList.toggle("hidden", quickJoin);
   if (quickJoin) {
     setText("#invite-team-name", team.name);
-    setText("#invite-team-rules", `4 oefeningen vóór ${team.deadline} · Afspraak: ${team.feeLabel}`);
+    setText("#invite-team-rules", `${routineLabel(normalizeRoutine(team.routine))} · 4 oefeningen vóór ${team.deadline} · Afspraak: ${team.feeLabel}`);
   }
 
   const backButton = document.querySelector("#onboard-back");
@@ -1359,6 +1511,7 @@ function enterOnboarding({ mode = "setup", returnTo = "home" } = {}) {
 
   const chosen = adding ? nextTheme() : draft?.theme ?? state.group.theme;
   showPicker("onboard-theme", validTheme(chosen) ? chosen : 0);
+  showRoutinePicker("onboard", mode === "edit" ? state.group.routine : draft?.routine, mode === "edit");
   document.querySelector("#team-rules").open = false;
   updateRulePreview();
   if (adding) groupField.value = "";
@@ -1714,7 +1867,13 @@ let workout = {};
 function loadWorkout() {
   const key = JSON.stringify([state.user.id, state.group.id]);
   const day = localDay();
-  if (key === workoutKey && workout.day === day) return;
+  if (key === workoutKey && workout.day === day) {
+    if (!state.todayChecks && !activeCameraScreen() && workout.source !== state.group.routine) {
+      setTrainingRoutine(state.group.routine);
+      vision.counter = new RepCounter();
+    }
+    return;
+  }
   if (workoutKey) document.querySelectorAll("#feed-list .feed-row:not([data-empty-feed])").forEach((row) => row.remove());
   const emptyFeed = document.querySelector("#feed-list [data-empty-feed]");
   if (emptyFeed) emptyFeed.hidden = false;
@@ -1724,15 +1883,24 @@ function loadWorkout() {
   state.streak = [day, localDay(-1)].includes(workout.lastCompleted) ? previous.streak : 0;
   state.verifiedCount = previous?.verifiedCount || 0;
   state.todayChecks = previous?.day === day ? previous.checks : 0;
+  setTrainingRoutine(state.todayChecks ? previous.routine : state.group.routine);
   state.activeExerciseIndex = Math.min(state.todayChecks, exercises.length - 1);
   vision.counter = new RepCounter();
+}
+
+function setTrainingRoutine(source) {
+  workout.routine = normalizeRoutine(source);
+  workout.source = source;
+  exercises = trainingSteps(workout.routine);
 }
 
 function saveWorkout() {
   if (state.todayChecks === exercises.length) workout.lastCompleted = workout.day;
   const workouts = loadModel()?.workouts || {};
   workouts[workoutKey] = {
-    ...workout,
+    day: workout.day,
+    lastCompleted: workout.lastCompleted,
+    routine: workout.routine,
     checks: state.todayChecks,
     streak: state.streak,
     verifiedCount: state.verifiedCount,
@@ -1752,7 +1920,7 @@ function updateExerciseRows() {
     const gear = exercise.equipment === "body weight" ? "Eigen gewicht" : "Dumbbell";
     row.innerHTML = `
       <span class="step-badge">${done ? "✓" : String(index + 1).padStart(2, "0")}</span>
-      <span><strong>${exercise.title}</strong><small>${repGoal} herhalingen · ${gear}</small></span>
+      <span><strong>${exercise.title}</strong><small>${exercise.reps} herhalingen · ${gear}</small></span>
       <em>${done ? "Klaar" : active ? "Start" : "Voorbeeld"}</em>`;
     if (active) {
       row.setAttribute("aria-current", "step");
@@ -1782,7 +1950,8 @@ function updateHome() {
   setText("#today-label", left ? `Vandaag · vóór ${state.group.deadline}` : "Vandaag · voltooid");
   setText("#home-title", left ? current.title : "Training klaar!");
   const setup = current.movement === "squat" ? "Begin rechtop, van voren of opzij." : "Zet je camera opzij en kom helemaal in beeld.";
-  setText("#mission-copy", left ? `${repGoal} herhalingen. ${setup}` : "Alle vier de oefeningen zijn afgerond.");
+  setText("#trace-title", routineName(workout.routine));
+  setText("#mission-copy", left ? `${current.reps} herhalingen. ${setup}` : "Alle vier de oefeningen zijn afgerond.");
   document.querySelector("#home-example").hidden = !left;
   setText("#main-cta-label", left ? `Start oefening ${state.activeExerciseIndex + 1}` : "Bekijk resultaat");
   const progress = document.querySelector("#home-progress");
@@ -1803,6 +1972,8 @@ function syncGroupUI() {
     applyTheme(state.group.theme);
   }
   setText("#invite-preview-title", state.group.name);
+  const action = state.group.joined ? "Bekijk routine" : "Routine wijzigen";
+  setText("#group-routine", action + " · " + routineLabel(normalizeRoutine(state.group.routine)));
   setText("#group-subtitle", `Elke dag vóór ${state.group.deadline}`);
   setText("#home-deadline", state.group.deadline);
   setText("#home-fee", state.group.feeLabel);
@@ -1981,6 +2152,8 @@ function hydrateFromStorage() {
     if (legacyGroup?.id) state.groups[legacyGroup.id] = { ...state.groups[legacyGroup.id], ...legacyGroup };
   }
   for (const group of sortedGroups()) {
+    group.routine = normalizeRoutine(group.routine);
+    group.joined = Boolean(group.joined);
     if (!validTheme(group.theme)) group.theme = nextTheme();
   }
 
@@ -2784,6 +2957,7 @@ async function syncStripeIdsFromEmail({ silent = false } = {}) {
 }
 
 function syncCreateScreenUI() {
+  screens.create.classList.remove("routine-only");
   const createNewToggle = document.querySelector("#create-new-toggle");
   const title = document.querySelector("#create-title");
   const label = document.querySelector("#screen-create .create-hero .section-label");
@@ -2826,6 +3000,7 @@ function syncCreateScreenUI() {
   document.querySelector("#create-back").setAttribute("aria-label", creatingNew ? "Terug naar overzicht" : "Terug naar groep");
   const theme = creatingNew ? loadCreateDraft()?.theme : state.group.theme;
   showPicker("create-theme", validTheme(theme) ? theme : nextTheme());
+  showRoutinePicker("create", creatingNew ? loadCreateDraft()?.routine : state.group.routine, !creatingNew);
   if (title) title.textContent = creatingNew ? "Groep maken" : "Groep bewerken";
   if (label) label.textContent = creatingNew ? "Nieuwe groep" : "Bewerk groep";
   if (headline) headline.textContent = creatingNew ? "Met wie train je?" : groupLabel(state.group);
@@ -2870,6 +3045,8 @@ function deleteGroupLocal(groupId) {
         ...state.group,
         id: newId("group"),
         name: "Nieuwe groep",
+        routine: normalizeRoutine(),
+        joined: false,
         deadline: "22:00",
         feeLabel: "EUR 10",
         destinationLabel: "Platform fee, geen cash-out",
@@ -2918,7 +3095,7 @@ function updateCamera() {
   setText("#camera-instruction", current.instruction);
   setText("#camera-equipment", formatExerciseValue(current.equipment));
   setText("#camera-target", formatExerciseValue(current.target));
-  setText("#camera-source", `Trace pack ${current.datasetId}`);
+  setText("#camera-source", current.datasetId ? `Trace pack ${current.datasetId}` : "Eigen gewicht");
   renderCameraCues(current);
   updateVisionUI(vision.lastDetections);
   updateTraceGateUI();
@@ -2971,7 +3148,7 @@ function showExample(index = state.activeExerciseIndex) {
     onPrimary: canStart ? openCamera : null,
   });
   document.querySelector("#sheet-secondary").hidden = !canStart;
-  renderMovementExample(exercise.movement);
+  renderMovementExample(exercise.movement, exercise.equipment === "dumbbell");
 }
 
 function normalizeDetections(payload) {
@@ -3090,7 +3267,7 @@ function canTrack() {
 function movementHint() {
   const counter = vision.counter;
   if (state.cameraPaused) return "Gepauzeerd";
-  if (counter.count >= repGoal) return "Doel gehaald. Ga door of tik op Afronden.";
+  if (counter.count >= currentExercise().reps) return "Doel gehaald. Ga door of tik op Afronden.";
   if (vision.error) return vision.error;
   if (vision.requesting) return "Sta cameratoegang toe om te starten.";
   if (!vision.poseLandmarker) return "Bewegingsherkenning laden…";
@@ -3109,6 +3286,7 @@ function movementHint() {
 }
 
 function updateTraceGateUI() {
+  const repGoal = currentExercise().reps;
   const count = vision.counter.count;
   const ready = count >= repGoal;
   const feedback = movementHint();
@@ -3119,7 +3297,7 @@ function updateTraceGateUI() {
   const label = count > repGoal ? `${count} herhalingen` : `${count} / ${repGoal} herhalingen`;
   const acceptButton = document.querySelector("#simulate-verify");
   const disabled = !ready || !canTrack();
-  const uiKey = [feedback, status, count, disabled, state.cameraPaused].join("|");
+  const uiKey = [feedback, status, count, repGoal, disabled, state.cameraPaused].join("|");
   if (vision.uiKey === uiKey) return;
   vision.uiKey = uiKey;
   document.querySelector(".record-state").classList.toggle("tracking", counter.tracked && !state.cameraPaused);
@@ -3395,7 +3573,7 @@ async function acceptCurrentExercise() {
     setLiveStatus("Een nieuwe trainingsdag is begonnen.");
     return;
   }
-  if (!canTrack() || vision.counter.count < repGoal) return;
+  if (!canTrack() || vision.counter.count < currentExercise().reps) return;
   const current = currentExercise();
   addFeedItem(`${current.title} afgerond`, `${vision.counter.count} herhalingen`, "good");
 
@@ -4150,6 +4328,7 @@ async function saveGroupToBackend(group, { silent = true } = {}) {
   try {
     await api.post("/api/groups", {
       group_id: normalized.id,
+      routine: normalized.joined ? undefined : normalizeRoutine(normalized.routine),
       name: normalized.name,
       deadline: normalized.deadline,
       fee_label: normalized.feeLabel,
@@ -4414,6 +4593,7 @@ async function pushLocalGroupsToBackend({ silent = false } = {}) {
     const payload = await api.post("/api/groups/bulk", {
       groups: groups.map((group) => ({
         group_id: group.id,
+        routine: group.joined ? undefined : normalizeRoutine(group.routine),
         name: group.name,
         deadline: group.deadline,
         fee_label: group.feeLabel,
@@ -4577,7 +4757,8 @@ function normalizeImportedGroup(raw) {
   const destinationLabel = String(raw.destinationLabel || raw.destination_label || "Platform fee, geen cash-out").trim()
     || "Platform fee, geen cash-out";
   const joinCode = String(raw.joinCode || raw.join_code || "").trim();
-  return { id, theme: raw.theme, name, deadline, feeLabel, destinationLabel, joinCode };
+  return { id, theme: raw.theme, routine: normalizeRoutine(raw.routine), joined: Boolean(raw.joined),
+    name, deadline, feeLabel, destinationLabel, joinCode };
 }
 
 function buildGroupsExportPayload() {
@@ -4595,6 +4776,8 @@ function buildGroupsExportPayload() {
     groups: sortedGroups().map((group) => ({
       id: group.id,
       theme: group.theme,
+      routine: normalizeRoutine(group.routine),
+      joined: Boolean(group.joined),
       name: group.name,
       deadline: group.deadline,
       feeLabel: group.feeLabel,
@@ -4877,7 +5060,7 @@ document.querySelector("#create-help").addEventListener("click", () => {
   showSheet({
     label: "Groep maken",
     title: "Zo werkt een groep",
-    message: "Kies een naam, kleur en deadline. Na het opslaan deel je de uitnodigingslink via Groep. Elke groep heeft een eigen voortgang.",
+    message: "Kies een naam, kleur, routine en deadline. Na het opslaan deel je de uitnodigingslink via Groep. Elke groep heeft een eigen voortgang.",
   });
 });
 document.querySelector("#create-group-form").addEventListener("submit", async (event) => {
@@ -4887,6 +5070,32 @@ document.querySelector("#create-group-form").addEventListener("submit", async (e
   const feeLabel = document.querySelector("#fee-input")?.value || "EUR 10";
   const destinationLabel = document.querySelector("#destination-input")?.value || "Platform fee, geen cash-out";
   const createNew = Boolean(document.querySelector("#create-new-toggle")?.checked);
+
+  if (screens.create.classList.contains("routine-only")) {
+    if (state.group.joined) {
+      showScreen("group");
+      return;
+    }
+    state.group = { ...state.group, routine: selectedRoutine("create") };
+    upsertGroup(state.group);
+    persistCoreState();
+    syncGroupUI();
+    showScreen("group");
+    const updated = state.group;
+    const saved = state.apiBase ? await saveGroupToBackend(updated) : false;
+    if (state.group.id !== updated.id || !screens.group.classList.contains("active")) return;
+    showSheet({
+      label: "Routine",
+      title: state.apiBase && !saved ? "Alleen lokaal opgeslagen" : "Routine opgeslagen",
+      message: (checksFor(state.group) ? "Je maakt vandaag je oude training af. " : "") +
+        (state.apiBase ? (saved ? "De groep kan de routine ophalen." : "Controleer je verbinding en probeer opnieuw.")
+          : "Deel de nieuwe groepslink. Je vrienden krijgen de routine zodra ze via die link opnieuw deelnemen."),
+      primary: "Groepslink kopiëren",
+      secondary: "Sluiten",
+      onPrimary: copyCurrentInviteLink,
+    });
+    return;
+  }
 
   if (createNew) {
     const nextId = state.createDraftGroupId || newId("group");
@@ -4902,6 +5111,8 @@ document.querySelector("#create-group-form").addEventListener("submit", async (e
   state.group = {
     ...state.group,
     theme: selectedTheme("create-theme"),
+    routine: selectedRoutine("create"),
+    joined: !createNew && Boolean(state.group.joined),
     name,
     deadline,
     feeLabel,
@@ -5046,6 +5257,17 @@ document.querySelector("#member-add-form")?.addEventListener("submit", async (ev
   }
 });
 
+document.querySelector("#group-routine").addEventListener("click", () => {
+  document.querySelector("#create-new-toggle").checked = false;
+  showScreen("create");
+  screens.create.classList.add("routine-only");
+  setText("#create-title", groupLabel(state.group));
+  setText("#create-group-form [type=submit]", state.group.joined ? "Terug naar groep" : "Routine opslaan");
+  const panel = document.querySelector("#create-routine");
+  panel.open = true;
+  panel.querySelector("summary").focus({ preventScroll: true });
+});
+
 document.querySelector("#group-edit-current")?.addEventListener("click", () => {
   document.querySelector("#create-new-toggle").checked = false;
   showScreen("create");
@@ -5081,7 +5303,8 @@ function scheduleCreateDraftSave() {
     const deadline = document.querySelector("#deadline-input")?.value || "";
     const feeLabel = document.querySelector("#fee-input")?.value || "";
     const destinationLabel = document.querySelector("#destination-input")?.value || "";
-    saveCreateDraft({ name, theme: selectedTheme("create-theme"), deadline, feeLabel, destinationLabel, savedAt: Date.now() });
+    saveCreateDraft({ name, theme: selectedTheme("create-theme"), routine: selectedRoutine("create"),
+      deadline, feeLabel, destinationLabel, savedAt: Date.now() });
   }, 300);
 }
 
@@ -5260,7 +5483,7 @@ async function previewJoinGroup() {
       showSheet({
         label: "Uitnodiging",
         title: invitePayload.name || "Jouw groep",
-        message: `Vier oefeningen vóór ${invitePayload.deadline || "22:00"} · Afspraak: ${invitePayload.feeLabel || "EUR 10"}.`,
+        message: `${routineLabel(normalizeRoutine(invitePayload.routine))} · Vier oefeningen vóór ${invitePayload.deadline || "22:00"} · Afspraak: ${invitePayload.feeLabel || "EUR 10"}.`,
         primary: "Gebruik deze groep",
         onPrimary: () => {
           setOnboardingGroupMode("join", { focus: false });
@@ -5470,6 +5693,8 @@ document.querySelector("#onboard-form")?.addEventListener("submit", async (event
     if (mode === "create") state.group = {
       ...state.group,
       theme: selectedTheme("onboard-theme"),
+      routine: selectedRoutine("onboard"),
+      joined: state.onboardingMode === "edit" && Boolean(state.group.joined),
       name: groupName,
       deadline,
       feeLabel,
@@ -5506,6 +5731,9 @@ document.querySelector("#onboard-form")?.addEventListener("submit", async (event
           delete state.membersByGroup[initialGroup];
         }
         const requested = state.groups[state.group.id]?.theme ?? invitePayload?.theme;
+        const existing = state.groups[state.group.id];
+        state.group.joined = !existing || Boolean(existing.joined);
+        if (existing && !existing.joined) state.group.routine = normalizeRoutine(existing.routine);
         const taken = sortedGroups().some(group => group.id !== state.group.id && group.theme === requested);
         state.group.theme = validTheme(requested) && (!taken || state.groups[state.group.id]) ? requested : nextTheme();
       }
@@ -5635,6 +5863,7 @@ document.querySelector("#onboard-form")?.addEventListener("submit", async (event
       const rawGroup = await fetchBackendGroupByCode({ apiBase: state.apiBase, groupCode });
       const group = normalizeBackendGroup(rawGroup);
       if (!group) throw new Error("group_invalid");
+      if (!rawGroup.routine && invitePayload?.id === group.id) group.routine = normalizeRoutine(invitePayload.routine);
       state.group = { ...state.group, ...group, id: group.id, joinCode: group.joinCode || groupCode };
       state.activeGroupId = group.id;
       await finalize();

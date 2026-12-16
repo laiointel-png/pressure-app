@@ -1,5 +1,3 @@
-const repGoal = 3;
-
 function jointAngle(first, middle, last) {
   const start = Math.atan2(first.y - middle.y, first.x - middle.x);
   const end = Math.atan2(last.y - middle.y, last.x - middle.x);

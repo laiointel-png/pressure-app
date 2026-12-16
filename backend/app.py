@@ -18,7 +18,7 @@ import os
 from pathlib import Path
 from threading import Lock
 import secrets
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -85,13 +85,32 @@ def health() -> dict[str, Any]:
     }
 
 
+class RoutineStep(BaseModel):
+    id: Literal["squat", "hinge", "pushup", "lunge", "air", "morning"]
+    reps: Literal[10, 12, 15, 20]
+
+
+class Routine(BaseModel):
+    preset: Literal["full", "home", "legs", "duo", "custom"]
+    steps: tuple[RoutineStep, RoutineStep, RoutineStep, RoutineStep]
+
+
 class GroupPayload(BaseModel):
     group_id: str
+    routine: Routine | None = None
     name: str
     deadline: str = "22:00"
     fee_label: str = "EUR 10"
     destination_label: str = "Platform fee, geen cash-out"
     join_code: str = ""
+
+    def record(self, previous: dict[str, Any] | None) -> dict[str, Any]:
+        existing = previous or {}
+        record = self.model_dump(mode="json")
+        record["join_code"] = self.join_code.strip() or str(existing.get("join_code") or "").strip()
+        if self.routine is None:
+            record["routine"] = existing.get("routine")
+        return record
 
 
 @app.get("/api/groups")
@@ -113,12 +132,7 @@ def get_group(group_id: str) -> dict[str, Any]:
 def upsert_group(payload: GroupPayload) -> dict[str, Any]:
     groups = _read_json(GROUPS_PATH, default={})
     previous = groups.get(payload.group_id) if isinstance(groups, dict) else None
-    join_code = (payload.join_code or "").strip()
-    if not join_code and isinstance(previous, dict):
-        join_code = str(previous.get("join_code") or "").strip()
-
-    group = payload.model_dump()
-    group["join_code"] = join_code
+    group = payload.record(previous)
     groups[payload.group_id] = group
     _write_json(GROUPS_PATH, groups)
     return {"group": group}
@@ -137,12 +151,7 @@ def upsert_groups_bulk(payload: GroupBulkPayload) -> dict[str, Any]:
     upserted: list[dict[str, Any]] = []
     for item in payload.groups:
         previous = groups.get(item.group_id) if isinstance(groups, dict) else None
-        join_code = (item.join_code or "").strip()
-        if not join_code and isinstance(previous, dict):
-            join_code = str(previous.get("join_code") or "").strip()
-
-        record = item.model_dump()
-        record["join_code"] = join_code
+        record = item.record(previous)
         groups[item.group_id] = record
         upserted.append(record)
 

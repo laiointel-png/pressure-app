@@ -134,7 +134,7 @@ test("permission denial never earns credit and retry requests camera again", asy
   await page.click("#switch-exercise");
   await expect.poll(() => page.evaluate(() => window.requests)).toBe(2);
   await expect(page.locator("#simulate-verify")).toBeDisabled();
-  await expect(page.locator("#rep-count")).toContainText("0 / 3");
+  await expect(page.locator("#rep-count")).toContainText("0 / 10");
 });
 
 test("no model means no credit even with a video stream", async ({ page }) => {
@@ -150,6 +150,7 @@ test("no model means no credit even with a video stream", async ({ page }) => {
 });
 
 test("camera counts each exercise, pauses for examples and saves completed steps", async ({ page }) => {
+  test.setTimeout(120_000);
   await page.evaluate(() => {
     navigator.mediaDevices.getUserMedia = async () => {
       const canvas = document.createElement("canvas");
@@ -181,20 +182,20 @@ test("camera counts each exercise, pauses for examples and saves completed steps
       await setPose(false);
       await expectPhase("bottom");
     }
-    for (let count = 1; count <= 3; count++) {
+    for (let count = 1; count <= 10; count++) {
       await expect(accept).toBeDisabled();
       await setPose(true);
       await expectPhase("return");
       await expect(page.locator("#camera-record-label")).toHaveText("Omhoog");
       await expect.poll(() => page.evaluate(() => performance.now() - vision.counter.started)).toBeGreaterThan(450);
       await setPose(false);
-      await expect(page.locator("#rep-count")).toContainText(`${count} / 3`);
+      await expect(page.locator("#rep-count")).toContainText(`${count} / 10`);
       if (count === 1 && index === 0) {
         await page.click("#pause-trace");
         await expectPhase("start");
         await page.click("#pause-trace");
         await expectPhase("bottom");
-        await expect(page.locator("#rep-count")).toContainText("1 / 3");
+        await expect(page.locator("#rep-count")).toContainText("1 / 10");
       }
     }
     await expect(page.locator("#camera-record-label")).toHaveText("Doel gehaald");

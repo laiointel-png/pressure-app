@@ -21,7 +21,7 @@ async function finishExercise(page) {
   });
   await page.click("#open-camera");
   await page.evaluate(() => {
-    vision.counter.count = 3;
+    vision.counter.count = 10;
     updateTraceGateUI();
   });
   await page.click("#simulate-verify");

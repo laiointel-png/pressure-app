@@ -88,6 +88,7 @@
                 <input id="onboard-group-name" type="text" autocomplete="off" placeholder="Bijv. Team Noord" pattern=".*\S.*" required />
               </label>
               <fieldset class="team-picker" id="onboard-theme"><legend>Kleur en icoon</legend></fieldset>
+              <details id="onboard-routine" class="routine fold"></details>
               <details id="team-rules" class="fold">
                 <summary>Dagafspraak <span id="rules-preview"></span></summary>
                 <div class="onboard-row">
@@ -328,6 +329,7 @@
             <button class="secondary-button" id="group-edit-current" type="button">Groep bewerken</button>
             <button class="secondary-button" id="switch-team" type="button">Groep wisselen</button>
           </div>
+          <button type="button" class="routine-link" id="group-routine"></button>
           <section class="content-card pulse" aria-labelledby="pulse-title">
             <div class="pulse-row">
               <h2 id="pulse-title">Samen trainen</h2>
@@ -846,6 +848,7 @@
             </label>
             <input id="create-new-toggle" type="checkbox" checked hidden />
             <fieldset class="team-picker" id="create-theme"><legend>Kleur en icoon</legend></fieldset>
+            <details id="create-routine" class="routine fold"></details>
             <label>
               <span>Deadline</span>
               <select id="deadline-input">

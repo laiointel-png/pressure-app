@@ -17,7 +17,7 @@ const exercisePoses = {
   ],
 };
 
-function renderMovementExample(movement) {
+function renderMovementExample(movement, weighted) {
   const [start, bottom] = exercisePoses[movement];
   const animate = (attribute, from, to) =>
     `<animate attributeName="${attribute}" dur="3.2s" repeatCount="indefinite" keyTimes="0;0.12;0.5;0.62;1" values="${from};${from};${to};${to};${from}"/>`;
@@ -40,7 +40,7 @@ function renderMovementExample(movement) {
       ${line("#ff6536", 24, pose => [...pose.shoulder, ...pose.hip])}
       ${disk(13, "#fff", pose => pose.head)}
       ${line("#ffc4a5", 11, pose => [...pose.shoulder, ...pose.arm])}
-      ${["hinge", "squat"].includes(movement) ? disk(13, "#807f99", pose => pose.arm.slice(-2)) + disk(5, "#201f29", pose => pose.arm.slice(-2)) : ""}
+      ${weighted ? disk(13, "#807f99", pose => pose.arm.slice(-2)) + disk(5, "#201f29", pose => pose.arm.slice(-2)) : ""}
     </svg>
     <button class="example-toggle" type="button"></button>`;
   panel.hidden = false;
