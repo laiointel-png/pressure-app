@@ -72,6 +72,7 @@ The camera screen now uses a pose-first vision layer:
 - Pick a routine during setup or under Groep → Groep bewerken. Four daily exercises, with 10 (default), 12, 15 or 20 complete repetitions each, unlock completion one step at a time. Use a side view with the whole body in frame.
 - The first completed exercise locks today's routine on this device. Share a fresh full invitation after edits on Pages. Joined members see a read-only routine in the UI; this is not server-side authorization.
 - Without camera access or the pose model, examples still work but no repetitions are awarded.
+- Tap **Stemcoach** beside the camera counter for Dutch spoken counts, framing tips and a goal cue. Off by default, remembered on this device. Uses browser speech synthesis (prefers a local Dutch voice), not microphone input. If speech is unavailable, the visual counter and instructions still work.
 
 See `docs/rfdetr-integration.md` and `backend/rfdetr_api_example.py`.
 

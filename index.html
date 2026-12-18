@@ -535,7 +535,17 @@
                 <strong id="camera-exercise-name"></strong>
                 <button class="example-link" id="camera-example" type="button" aria-haspopup="dialog">Voorbeeld</button>
               </div>
-              <output id="rep-count" aria-live="polite" aria-atomic="true"></output>
+              <div class="rep-row">
+                <output id="rep-count" aria-label="Herhalingen" aria-live="polite" aria-atomic="true"></output>
+                <button id="voice-coach" type="button" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M3 9h4l5-4v14l-5-4H3Z" />
+                    <path class="voice-off" d="m16 10 5 5m0-5-5 5" />
+                    <path class="voice-on" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14" />
+                  </svg>
+                  <span>Stemcoach uit</span>
+                </button>
+              </div>
               <span id="camera-feedback" role="status"></span>
               <progress id="camera-progress" aria-label="Herhalingen" max="100" value="0"></progress>
             </div>

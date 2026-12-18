@@ -81,6 +81,7 @@ class RepCounter {
 
   interrupt() {
     this.expected = "start";
+    this.tooFast = false;
     this.candidate = null;
     this.standing = null;
     this.lastSeen = -Infinity;
@@ -116,9 +117,11 @@ class RepCounter {
       }
     }
     if (this.expected === "bottom" && phase === "bottom") {
+      this.tooFast = false;
       this.expected = "return";
     } else if (this.expected !== "bottom" && phase === "top") {
-      if (this.expected === "return" && now - this.started >= 450) this.count++;
+      this.tooFast = this.expected === "return" && now - this.started < 450;
+      if (this.expected === "return" && !this.tooFast) this.count++;
       this.expected = "bottom";
       this.started = now;
     }

@@ -1368,6 +1368,7 @@ function showSheet({
   setText("#sheet-primary", primary);
   setText("#sheet-secondary", secondary);
   sheet.classList.add("open");
+  if (activeCameraScreen()) voiceCoach.stop();
   sheet.setAttribute("aria-hidden", "false");
   setSheetBackdropState(true);
   setLiveStatus(title);
@@ -3352,6 +3353,7 @@ function movementHint() {
     if (exercise.movement === "lunge") return "Zet de camera opzij. Houd beide benen en voeten in beeld.";
     return "Zet de camera opzij. Houd je schouders, heupen en knieën in beeld.";
   }
+  if (counter.tooFast && performance.now() - counter.started < 2200) return "Niet geteld. Beweeg iets langzamer.";
   if (counter.expected === "start") return exercise.movement === "pushup"
     ? "Begin in plank met gestrekte armen." : "Sta even rechtop om de teller te starten.";
   if (counter.expected === "return") return exercise.movement === "pushup"
@@ -3359,16 +3361,150 @@ function movementHint() {
   return exercise.descend;
 }
 
+function createVoiceCoach() {
+  const button = document.querySelector("#voice-coach");
+  const key = "pressure.voiceCoach";
+  const synth = window.speechSynthesis;
+  const supported = Boolean(synth?.speak && synth.cancel && window.SpeechSynthesisUtterance);
+  let enabled = supported && localStorage.getItem(key) === "on";
+  let current = null;
+  let lastCount = 0;
+  let phase = "";
+  let phaseSince = 0;
+  let nextHint = 0;
+  let nextSpeedCue = 0;
+  let confirmAfter = Infinity;
+
+  function render(label) {
+    button.disabled = !supported;
+    button.setAttribute("aria-pressed", String(enabled));
+    button.querySelector("span").textContent = label || (enabled ? "Stemcoach aan" : "Stemcoach uit");
+  }
+
+  function stop() {
+    phase = "";
+    confirmAfter = Infinity;
+    if (!current) return;
+    current = null;
+    synth.cancel();
+  }
+
+  function unavailable() {
+    enabled = false;
+    current = null;
+    render("Geen spraak");
+    setLiveStatus("Geen spraak beschikbaar. Probeer de stemcoach opnieuw.");
+  }
+
+  function say(text) {
+    if (!enabled || !canTrack()) return;
+    try {
+      if (current) {
+        current = null;
+        synth.cancel();
+      }
+      const message = new SpeechSynthesisUtterance(text);
+      message.lang = "nl-NL";
+      const voices = (synth.getVoices?.() || []).filter(voice => /^nl(-|$)/i.test(voice.lang));
+      const voice = voices.find(item => item.localService) || voices[0];
+      if (voice) message.voice = voice;
+      message.onend = () => {
+        if (current === message) current = null;
+      };
+      message.onerror = () => {
+        if (current === message) unavailable();
+      };
+      current = message;
+      synth.speak(message);
+    } catch {
+      unavailable();
+    }
+  }
+
+  function start() {
+    stop();
+    lastCount = vision.counter.count;
+    if (!enabled || !canTrack()) return;
+    const goal = currentExercise().reps;
+    nextHint = performance.now() + 3300;
+    nextSpeedCue = 0;
+    if (vision.error || lastCount >= goal) {
+      phase = "done";
+      say(movementHint());
+    } else {
+      if (!lastCount) confirmAfter = performance.now() + 2300;
+      say(lastCount ? lastCount + " van " + goal + "." : currentExercise().title + ". " + goal + " herhalingen.");
+    }
+  }
+
+  function update(feedback) {
+    if (!enabled || !vision.timer || !canTrack()) return;
+    const { count, tracked, expected } = vision.counter;
+    const now = performance.now();
+    const goal = currentExercise().reps;
+    if (count > lastCount) {
+      lastCount = count;
+      confirmAfter = Infinity;
+      nextHint = now + 3200;
+      say(count === goal ? count + "! Doel gehaald. Tik op afronden." : String(count));
+    }
+    if (count >= goal) return;
+    if (vision.error) {
+      if (phase !== "done") say(feedback);
+      phase = "done";
+      return;
+    }
+    if (vision.requesting || !vision.poseLandmarker) return;
+    const fast = vision.counter.tooFast && now - vision.counter.started < 2200;
+    const nextPhase = !tracked ? "missing" : fast ? "fast" : expected;
+    if (phase !== nextPhase) {
+      phase = nextPhase;
+      phaseSince = now;
+      if (phase === "fast" && now >= nextSpeedCue) {
+        confirmAfter = Infinity;
+        nextSpeedCue = now + 6500;
+        nextHint = now + 3200;
+        say(feedback);
+      }
+    }
+    const elapsed = now - phaseSince;
+    if (phase === "bottom" && now >= confirmAfter && elapsed >= 350) {
+      confirmAfter = Infinity;
+      nextHint = now + 3200;
+      say("Startpositie herkend.");
+      return;
+    }
+    if (now < nextHint || elapsed < (tracked ? 3800 : 1400) || phase === "fast") return;
+    if (!tracked) confirmAfter = now;
+    nextHint = now + 11000;
+    say((tracked ? "Deze telt nog niet. " : "Ik herken je houding niet. ") + feedback);
+  }
+
+  button.addEventListener("click", () => {
+    enabled = !enabled;
+    localStorage.setItem(key, enabled ? "on" : "off");
+    render();
+    if (enabled) start();
+    else stop();
+  });
+  render(supported ? "" : "Stemcoach niet beschikbaar");
+  window.addEventListener("pagehide", stop);
+  return { start, stop, update };
+}
+
+const voiceCoach = createVoiceCoach();
+
 function updateTraceGateUI() {
   const repGoal = currentExercise().reps;
   const count = vision.counter.count;
   const ready = count >= repGoal;
   const feedback = movementHint();
+  voiceCoach.update(feedback);
   const counter = vision.counter;
   const status = state.cameraPaused ? "Pauze" : ready ? "Doel gehaald" : vision.error ? "Geen telling"
     : vision.requesting || !vision.poseLandmarker ? "Camera" : !counter.tracked ? "Zoekt houding"
     : counter.expected === "start" ? "Startpositie" : counter.expected === "return" ? "Omhoog" : "Omlaag";
-  const label = count > repGoal ? `${count} herhalingen` : `${count} / ${repGoal} herhalingen`;
+  const label = count > repGoal ? String(count) : `${count} / ${repGoal}`;
   const acceptButton = document.querySelector("#simulate-verify");
   const disabled = !ready || !canTrack();
   const uiKey = [feedback, status, count, repGoal, disabled, state.cameraPaused].join("|");
@@ -3555,6 +3691,7 @@ async function detectFrame() {
 }
 
 function stopVision() {
+  voiceCoach.stop();
   vision.session += 1;
   clearInterval(vision.timer);
   cancelAnimationFrame(vision.raf);
@@ -3585,6 +3722,7 @@ async function startVision() {
   vision.timer = window.setInterval(detectFrame, 80);
   drawVisionLoop();
   resetTraceGate();
+  voiceCoach.start();
 
   if (vision.requesting) {
     try {
@@ -3694,6 +3832,7 @@ function scanAgain() {
     return;
   }
   resetTraceGate();
+  voiceCoach.start();
   setLiveStatus("Teller opnieuw gestart");
 }
 
@@ -5407,6 +5546,8 @@ document.querySelector("#camera-example").addEventListener("click", () => showEx
 document.querySelector("#pause-trace").addEventListener("click", () => {
   vision.counter.interrupt();
   state.cameraPaused = !state.cameraPaused;
+  if (state.cameraPaused) voiceCoach.stop();
+  else voiceCoach.start();
   updateTraceGateUI();
 });
 

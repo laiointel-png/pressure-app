@@ -64,6 +64,39 @@ test("only complete cycles count, including after signal loss and pause", async 
   }
 });
 
+test("a fast squat gets a spoken correction, then the next full squat counts once", async ({ page }) => {
+  await page.evaluate(() => {
+    window.spoken = [];
+    window.speechSynthesis.speak = message => window.spoken.push(message.text);
+    window.speechSynthesis.cancel = () => {};
+    navigator.mediaDevices.getUserMedia = () => new Promise(() => {});
+  });
+  await page.click("#open-camera");
+  await page.click("#voice-coach");
+  const result = await page.evaluate(({ up, down }) => {
+    vision.requesting = false;
+    vision.poseLandmarker = {};
+    let time = performance.now();
+    function hold(points, frames) {
+      for (let frame = 0; frame < frames; frame++) {
+        vision.counter.observe("squat", points, 1, time);
+        updateTraceGateUI();
+        time += 80;
+      }
+    }
+    hold(up, 2);
+    hold(down, 2);
+    hold(up, 5);
+    const rejected = vision.counter.count;
+    hold(down, 5);
+    hold(up, 5);
+    return { rejected, spoken: window.spoken };
+  }, { up: landmarks("squat", false), down: landmarks("squat", true) });
+  expect(result.rejected).toBe(0);
+  expect(result.spoken.slice(1)).toEqual(["Niet geteld. Beweeg iets langzamer.", "1"]);
+  await expect(page.locator("#rep-count")).toHaveText("1 / 10");
+});
+
 test("front squat uses hip drop and knee compression even when ankles leave the frame", async ({ page }) => {
   const result = await page.evaluate(() => {
     const counter = new RepCounter();

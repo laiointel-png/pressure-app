@@ -1939,13 +1939,44 @@ svg {
   margin-bottom: -14px;
 }
 
+.rep-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#voice-coach {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid #83838d;
+  background: #222229;
+  color: white;
+  min-height: 44px;
+  font: 700 14px var(--font-sans);
+}
+
+#voice-coach span { color: inherit; }
+#voice-coach svg { width: 20px; height: 20px; }
+#voice-coach[aria-pressed="true"] {
+  color: #101014;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+#voice-coach[aria-pressed="true"] .voice-off,
+#voice-coach[aria-pressed="false"] .voice-on { display: none; }
+
 #rep-count {
-  font: 700 28px/1.1 var(--font-display);
+  font: 700 clamp(38px, 11vw, 48px)/1 var(--font-display);
   font-variant-numeric: tabular-nums;
   color: var(--accent);
 }
 
 #camera-feedback {
+  font-size: 16px;
   line-height: 1.3;
   min-height: 2.6em;
 }
@@ -2276,10 +2307,15 @@ svg {
   }
 
   .camera-full .camera-actions {
-    align-content: center;
-    width: 43%;
+    align-content: safe center;
+    width: max(47%, 268px);
+    overflow-y: auto;
     padding: 8px;
   }
+
+  .camera-caption { gap: 3px; }
+  .camera-caption strong { font-size: 16px; }
+  #rep-count { font-size: 32px; }
 
   .camera-actions button {
     padding: 0 6px;
