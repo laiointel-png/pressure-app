@@ -112,6 +112,39 @@ test("friends exchange daily scores by link without publishing other data", asyn
   }
 });
 
+test("finish links rank the earliest finish separately from the shortest duration", async ({ page, browser, baseURL }) => {
+  const friend = await browser.newPage({ baseURL, viewport: { width: 320, height: 640 } });
+  try {
+    await setup(page, "Zoe");
+    await page.click("#home-group-action");
+    await setup(friend, "Anne", await page.inputValue("#group-invite-link-input"));
+    const finish = (target, secondsAgo, duration) => target.evaluate(({ secondsAgo, duration }) => {
+      state.todayChecks = 4;
+      workout.finishedAt = Date.now() - secondsAgo * 1000;
+      workout.startedAt = workout.finishedAt - duration * 1000;
+      saveWorkout();
+      showScreen("home");
+    }, { secondsAgo, duration });
+    await finish(page, 180, 312);
+    await finish(friend, 10, 159);
+    const link = await copyScore(page);
+    await friend.goto(link);
+    await friend.click("#sheet-primary");
+    const board = friend.locator("#rank-finish li");
+    await expect(board.first()).toContainText("#1Zoe");
+    await expect(board.first()).toContainText("5 min 12 s");
+    await expect(board.last()).toContainText("2 min 39 s · Snelste");
+    await expect(friend.locator("#leaderboard-list li").first()).toHaveAttribute("data-place", "1");
+    await expect(friend.locator("#leaderboard-list li").last()).toHaveAttribute("data-place", "2");
+    await friend.reload();
+    await expect(board.locator("time")).toHaveCount(2);
+    await friend.click("#rank-total");
+    await expect(friend.locator("#rank-finish")).toBeHidden();
+  } finally {
+    await friend.close();
+  }
+});
+
 test("connected scores refresh and survive a temporary outage", async ({ page }) => {
   await setup(page, "Noor");
   let checks = 1;
@@ -157,6 +190,15 @@ test("two browsers and the prototype API share an exercise automatically", async
     await finishExercise(page);
     await expect(friend.locator("#leaderboard-list li").first()).toContainText("1/4", { timeout: 22000 });
     await expect(friend.locator("#leaderboard-list li").first()).toContainText("Sam");
+    await page.evaluate(async () => {
+      state.todayChecks = 4;
+      workout.finishedAt = Date.now();
+      workout.startedAt = workout.finishedAt - 197000;
+      saveWorkout();
+      await upsertCheckinToBackend();
+    });
+    await friend.evaluate(() => syncCheckinsFromBackend());
+    await expect(friend.locator("#rank-finish")).toContainText("3 min 17 s");
   } finally {
     await friend.close();
   }

@@ -1947,6 +1947,10 @@ function loadWorkout() {
   workoutKey = key;
   const previous = loadModel()?.workouts?.[key];
   workout = { day, lastCompleted: previous?.lastCompleted };
+  if (previous?.day === day) {
+    workout.startedAt = previous.startedAt;
+    workout.finishedAt = previous.finishedAt;
+  }
   state.streak = [day, localDay(-1)].includes(workout.lastCompleted) ? previous.streak : 0;
   state.verifiedCount = previous?.verifiedCount || 0;
   state.todayChecks = previous?.day === day ? previous.checks : 0;
@@ -1967,6 +1971,8 @@ function saveWorkout() {
   workouts[workoutKey] = {
     day: workout.day,
     lastCompleted: workout.lastCompleted,
+    startedAt: workout.startedAt,
+    finishedAt: workout.finishedAt,
     routine: workout.routine,
     checks: state.todayChecks,
     streak: state.streak,
@@ -2322,9 +2328,75 @@ function readScoreBook() {
   return saved?.day === localDay() ? saved : { day: localDay(), groups: {} };
 }
 
+function finishDetails(record, checks) {
+  const { finishedAt, durationMs } = record || {};
+  if (checks !== exercises.length || !Number.isSafeInteger(finishedAt) ||
+      finishedAt > Date.now() + 60000 || Date.now() - finishedAt > 26 * 3600000) return {};
+  if (!Number.isSafeInteger(durationMs) || durationMs <= 0 || durationMs > 26 * 3600000) return { finishedAt };
+  return { finishedAt, durationMs };
+}
+
+function myFinish() {
+  if (workout.day !== localDay()) return {};
+  return finishDetails({ finishedAt: workout.finishedAt, durationMs: workout.finishedAt - workout.startedAt }, state.todayChecks);
+}
+
+function finishClock(timestamp) {
+  return new Date(timestamp).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function elapsedLabel(duration) {
+  if (!duration) return "Duur onbekend";
+  const seconds = Math.max(1, Math.round(duration / 1000));
+  const hours = Math.floor(seconds / 3600);
+  return (hours ? hours + " u " : "") + Math.floor(seconds / 60) % 60 + " min " + seconds % 60 + " s";
+}
+
+function renderFinishes(selector, roster) {
+  const board = document.querySelector(selector);
+  const finished = roster.filter(member => member.finishedAt).sort((first, second) => first.finishedAt - second.finishedAt);
+  const snapshot = JSON.stringify(finished);
+  if (board.dataset.snapshot === snapshot) return;
+  board.dataset.snapshot = snapshot;
+  board.hidden = !finished.length;
+  board.replaceChildren();
+  if (!finished.length) return;
+  const title = document.createElement("h3");
+  title.textContent = "Finish vandaag";
+  const list = document.createElement("ol");
+  const fastest = Math.min(...finished.map(item => item.durationMs || Infinity));
+  for (const member of finished) {
+    const row = document.createElement("li");
+    const place = finished.findIndex(item => item.finishedAt === member.finishedAt) + 1;
+    const name = member.userId === state.user.id ? "Jij" : member.displayName;
+    const best = member.durationMs === fastest && finished.length > 1 && finished.every(item => item.durationMs);
+    row.innerHTML = `<b>#${place}</b><div><strong>${escapeHtml(name)}</strong>
+      <small>${elapsedLabel(member.durationMs)}${best ? " · Snelste" : ""}</small></div>
+      <time datetime="${new Date(member.finishedAt).toISOString()}">${finishClock(member.finishedAt)}</time>`;
+    list.append(row);
+  }
+  const note = document.createElement("small");
+  note.textContent = "Jouw lokale tijd · duur inclusief pauzes";
+  board.append(title, list, note);
+}
+
 function dailyCheckins() {
   if (state.apiBase) return remoteScores?.scope === scoreScope() ? remoteScores.rows : [];
-  return readScoreBook().groups[localScoreKey()] || [];
+  const rows = new Map((readScoreBook().groups[localScoreKey()] || []).map(item => [item.userId, item]));
+  for (const item of window.pressurePulse?.scores() || []) {
+    if ((rows.get(item.userId)?.checksCompleted ?? -1) <= item.checksCompleted) rows.set(item.userId, item);
+  }
+  return [...rows.values()];
+}
+
+function dailyScoreId() {
+  const book = readScoreBook();
+  const key = localScoreKey();
+  if (book.ids?.[key]) return book.ids[key];
+  book.ids ||= {};
+  book.ids[key] = newId("score");
+  saveModel({ scoreBook: book });
+  return readScoreBook().ids?.[key];
 }
 
 function shareScore() {
@@ -2333,18 +2405,14 @@ function shareScore() {
     renderLeaderboard();
     return;
   }
-  const book = readScoreBook();
-  const key = localScoreKey();
-  book.ids ||= {};
-  book.ids[key] ||= newId("score");
-  saveModel({ scoreBook: book });
-  if (readScoreBook().ids?.[key] !== book.ids[key]) {
+  const id = dailyScoreId();
+  if (!id) {
     return showSheet({ title: "Delen lukt niet", message: "Controleer of je browser gegevens mag opslaan." });
   }
   const name = Array.from(state.user.name.trim()).slice(0, 40).join("") || "Jij";
   const url = new URL(location.pathname, location.origin);
   url.hash = "rank?score=" + encodeInvitePayload({
-    v: 1, group: state.group.id, day: book.day, id: book.ids[key], name, checks: state.todayChecks,
+    v: 1, group: state.group.id, day: localDay(), id, name, checks: state.todayChecks, ...myFinish(),
   });
   const link = url.toString();
   if (url.hash.length > "#rank?score=".length + 512) {
@@ -2353,7 +2421,7 @@ function shareScore() {
   showSheet({
     label: "Dagstand delen",
     title: `${name} · ${state.todayChecks}/4`,
-    message: "Iedereen met de link kan je naam, groeps-ID en dagscore lezen. Deel hem in je groepschat. De link bevat geen camerabeelden.",
+    message: "Iedereen met de link kan je naam, groeps-ID en dagscore lezen, inclusief eventuele finishtijd en duur. Deel hem privé. Geen camerabeelden.",
     primary: "Kopieer scorelink",
     secondary: "Annuleren",
     onPrimary: async () => {
@@ -2421,7 +2489,7 @@ function previewScore(encoded) {
       const previous = scores.find(item => item.userId === score.id);
       if (previous?.checksCompleted >= score.checks) return scoreNotice("Je hebt al dezelfde of een hogere score.");
       if (previous) scores.splice(scores.indexOf(previous), 1);
-      scores.push({ userId: score.id, displayName: score.name.trim(), checksCompleted: score.checks, shared: true });
+      scores.push({ userId: score.id, displayName: score.name.trim(), checksCompleted: score.checks, shared: true, ...finishDetails(score, score.checks) });
       saveModel({ scoreBook: book });
       if (!dailyCheckins().some(item => item.userId === score.id && item.checksCompleted === score.checks)) {
         return scoreNotice("Opslaan is niet gelukt. Controleer de opslagruimte van je browser.");
@@ -2490,6 +2558,7 @@ function buildRoster(checkins = []) {
   }
 
   const byId = new Map(base.map((member) => [member.userId, member]));
+  Object.assign(byId.get(state.user.id), myFinish());
   checkins.forEach((raw) => {
     const userId = String(raw?.user_id || raw?.userId || "").trim();
     if (!userId) return;
@@ -2504,6 +2573,7 @@ function buildRoster(checkins = []) {
       initial,
       checksCompleted,
       shared: !state.apiBase && raw.shared === true,
+      ...finishDetails(raw, checksCompleted),
     };
     byId.set(userId, existing ? { ...existing, ...next } : next);
   });
@@ -2520,6 +2590,7 @@ function renderMemberList() {
   if (!container) return;
 
   const roster = buildRoster(dailyCheckins().filter(row => row.user_id !== state.user.id));
+  renderFinishes("#group-finish", roster);
   const offline = state.apiBase && remoteScores?.scope === scoreScope() && remoteScores.failed;
   if (state.apiBase) {
     const message = offline ? "Offline · laatst bekende stand" : "De dagstand ververst elke 15 seconden.";
@@ -2573,6 +2644,7 @@ async function upsertCheckinToBackend({ silent = true } = {}) {
       checks_completed: state.todayChecks,
       checks_total: exercises.length,
       verified: state.todayChecks >= exercises.length,
+      ...myFinish(),
     });
     state.lastBackendCheckinAt = Date.now();
     persistCoreState();
@@ -2858,6 +2930,8 @@ function syncSuccessScreen() {
   if (label) label.textContent = "Workout telt";
   if (title) title.textContent = "4/4 oefeningen klaar";
   if (copy) copy.textContent = next ? "Deze groep is klaar. Je kunt verder met je volgende groep." : "Alle groepen zijn klaar voor vandaag. Tot morgen!";
+  const finish = myFinish();
+  if (copy && finish.finishedAt) copy.textContent = "Klaar om " + finishClock(finish.finishedAt) + " · " + elapsedLabel(finish.durationMs) + " inclusief pauzes.";
   if (fee) fee.textContent = "EUR 0";
   if (streak) streak.textContent = String(state.streak);
 }
@@ -3494,11 +3568,59 @@ function createVoiceCoach() {
 
 const voiceCoach = createVoiceCoach();
 
+function updateTempo(counter, ready) {
+  const panel = document.querySelector("#tempo");
+  panel.hidden = Boolean(vision.error || vision.requesting || !vision.poseLandmarker || state.cameraPaused);
+  if (panel.hidden) return;
+  const now = performance.now();
+  const seconds = duration => (duration / 1000).toFixed(1).replace(".", ",") + " s";
+  const last = counter.lastDuration;
+  const goal = "Richttempo · 3,2 s";
+  const moving = !ready && counter.tracked && counter.departure != null;
+  panel.toggleAttribute("data-moving", moving);
+  if (moving) {
+    const position = Math.min(1, Math.max(0, now - counter.departure) / 3200);
+    panel.style.setProperty("--tempo-position", Math.round(100 * position) + "%");
+  }
+  let step = "0";
+  let phase = counter.tracked ? "Startpositie" : "In beeld komen";
+  let speed = goal;
+  if (ready) {
+    step = "3";
+    phase = "Doel gehaald";
+    speed = last ? "Laatste · " + seconds(last) : "";
+  } else if (counter.tracked && counter.expected !== "start") {
+    if (counter.tooFast && now - counter.started < 2200 && counter.departure == null) {
+      step = "fast";
+      phase = "Te snel";
+      speed = seconds(last) + " · niet geteld";
+    } else if (counter.departure != null) {
+      const rising = counter.expected === "return";
+      step = rising ? "2" : "1";
+      phase = rising ? "↑ Omhoog" : "↓ Omlaag";
+      speed = seconds(Math.max(0, now - counter.departure)) + " / 3,2 s";
+    } else if (last && !counter.tooFast && now - counter.started < 2200) {
+      step = "3";
+      phase = "✓ Geteld";
+      speed = seconds(last) + " / 3,2 s";
+    } else {
+      step = "1";
+      phase = "✓ Startpositie";
+    }
+  }
+  if (panel.dataset.step !== step) panel.dataset.step = step;
+  const heading = document.querySelector("#tempo-phase");
+  const value = document.querySelector("#tempo-speed");
+  if (heading.textContent !== phase) heading.textContent = phase;
+  if (value.textContent !== speed) value.textContent = speed;
+}
+
 function updateTraceGateUI() {
   const repGoal = currentExercise().reps;
   const count = vision.counter.count;
   const ready = count >= repGoal;
   const feedback = movementHint();
+  updateTempo(vision.counter, ready);
   voiceCoach.update(feedback);
   const counter = vision.counter;
   const status = state.cameraPaused ? "Pauze" : ready ? "Doel gehaald" : vision.error ? "Geen telling"
@@ -3637,7 +3759,14 @@ async function detectFrame() {
       vision.lastPoseLandmarks = result.landmarks?.[0] || [];
       const previousPhase = vision.counter.expected;
       vision.counter.observe(currentExercise().movement, vision.lastPoseLandmarks, video.videoWidth / video.videoHeight, now);
-      if (previousPhase === "bottom" && vision.counter.expected === "return") window.pressurePulse?.moving();
+      if (previousPhase === "bottom" && vision.counter.expected === "return") {
+        if (!workout.startedAt && !state.todayChecks && workout.day === localDay()) {
+          workout.startedAt = Date.now() - Math.round(now - (vision.counter.departure ?? now));
+          saveWorkout();
+        }
+        window.pressurePulse?.moving();
+      }
+      if (vision.counter.count >= currentExercise().reps) vision.counter.goalAt ??= Date.now();
       state.visionMode = "pose";
     } catch (error) {
       console.warn("pose_detection_failed", error);
@@ -3813,7 +3942,9 @@ async function acceptCurrentExercise() {
   state.streak += 1;
   state.verifiedCount += 1;
   state.todayChecks = exercises.length;
+  workout.finishedAt = vision.counter.goalAt || Date.now();
   saveWorkout();
+  window.pressurePulse?.completed();
   stopVision();
   setText("#success-streak", String(state.streak));
   addFeedItem("Je hebt 4/4 gehaald", "Training afgerond", "good");
@@ -4183,9 +4314,12 @@ function rankedMembers(period = "day") {
     const stats = leaderboardStatsForMember(member);
     return { ...stats, score: stats.points };
   });
-  rows.sort((first, second) => second.score - first.score || first.displayName.localeCompare(second.displayName, "nl"));
+  const finishOrder = row => period === "day" ? row.finishedAt || Number.MAX_SAFE_INTEGER : 0;
+  rows.sort((first, second) => second.score - first.score || finishOrder(first) - finishOrder(second) ||
+    first.displayName.localeCompare(second.displayName, "nl"));
   rows.forEach((row, index) => {
-    row.place = index && row.score === rows[index - 1].score ? rows[index - 1].place : index + 1;
+    const previous = rows[index - 1];
+    row.place = previous && row.score === previous.score && finishOrder(row) === finishOrder(previous) ? previous.place : index + 1;
   });
   return rows;
 }
@@ -4199,10 +4333,13 @@ function currentUserRankLabel() {
 function renderLeaderboard() {
   const daily = rankPeriod === "day";
   const stats = rankedMembers(rankPeriod);
+  renderFinishes("#rank-finish", daily ? stats : []);
   const local = !state.apiBase;
   const team = stats.length > 1;
+  const live = local && window.pressurePulse?.connected();
   setText("#rank-title", daily ? "Dagstand" : "Totaalpunten");
   setText("#rank-description", !daily ? "Alleen de trainingen en gemiste dagen op dit apparaat tellen mee. Gedeelde dagscores staan onder Vandaag."
+    : live ? "Je groep deelt de dagstand live. Wie als eerste klaar is, staat bovenaan."
     : local ? "Stuur je scorelink in de groepschat en open die van je vrienden. Deel een nieuwe link als je verder bent."
     : "Elke afgeronde oefening telt mee. De stand wordt elke 15 seconden opgehaald.");
   document.querySelector("#rank-day").setAttribute("aria-pressed", String(daily));
@@ -4215,6 +4352,7 @@ function renderLeaderboard() {
   const summary = team ? `${complete} van ${stats.length} klaar` : "Alleen jij staat op de lijst";
   const sync = remoteScores?.scope === scoreScope() ? remoteScores : null;
   const message = !daily ? "Persoonlijk overzicht · op dit apparaat"
+    : live ? `${summary} · live`
     : local ? `${summary} · geen live koppeling`
     : sync?.failed ? "Geen verbinding. Je ziet de laatst bekende stand."
     : sync ? `${summary} · bijgewerkt om ${formatShortTime(sync.at)}` : "Stand ophalen…";

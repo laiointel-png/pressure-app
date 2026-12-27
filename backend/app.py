@@ -206,6 +206,8 @@ class CheckinPayload(BaseModel):
     checks_completed: int = 0
     checks_total: int = 4
     verified: bool = False
+    finishedAt: int | None = None
+    durationMs: int | None = None
 
 
 def _bucket_date(raw: str) -> str:
@@ -251,6 +253,10 @@ def _save_checkin(payload: CheckinPayload) -> dict[str, Any]:
         "verified": bool(payload.verified),
     }
     previous = day_bucket.get(payload.user_id)
+    if record["checks_completed"] == 4 and payload.finishedAt:
+        record.update(finishedAt=payload.finishedAt, durationMs=payload.durationMs)
+    if previous and previous.get("finishedAt"):
+        return {"checkin": previous}
     if previous and previous["checks_completed"] > record["checks_completed"]:
         return {"checkin": previous}
     day_bucket[payload.user_id] = record

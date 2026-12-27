@@ -3,6 +3,8 @@
   const preference = "pressure.live.v1";
   let connection = null;
   let members = [];
+  let scores = [];
+  let scoresDay = "";
   let movingUntil = 0;
   let nextPoll = 0;
   let noticeUntil = 0;
@@ -34,6 +36,9 @@
       name: state.user.name.trim().split(/\s+/)[0].slice(0, 40),
       day: localDay(), finished: !remainingChecks(), ...extra,
     });
+    if (!leaving && session.shareScores && !state.apiBase && workout.day === data.day) {
+      data.score = { id: dailyScoreId(), checks: state.todayChecks, ...myFinish() };
+    }
     return fetch(session.host + "/presence", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
       referrerPolicy: "no-referrer", credentials: "omit", redirect: "error", keepalive: leaving,
@@ -52,6 +57,7 @@
     subscribed = false;
     pending = false;
     members = [];
+    scores = [];
     lastStart = noticeUntil = nextPoll = 0;
     ui("url").value = "";
     ui("error").textContent = "";
@@ -66,13 +72,15 @@
       : status === "failed" ? "Offline" : "Verbinden…";
     const ready = Boolean(connection && publicKey);
     const done = !remainingChecks();
-    const snapshot = JSON.stringify([label, friends, done, ready, subscribed, connection?.alerts]);
+    const snapshot = JSON.stringify([label, friends, done, ready, subscribed, connection?.alerts, scoresDay, scores]);
     if (signature === snapshot) return;
     signature = snapshot;
     ui("stat").textContent = label;
     ui("stat").classList.toggle("online", !!members.length);
-    ui("home").textContent = !connection ? "Samen trainen · Daag je groep uit"
+    ui("home").textContent = !connection ? "Wie is online? · Verbind je groep"
       : lead ? lead.name + (training.length > 1 ? " en " + (training.length - 1) + " anderen trainen nu" : " traint nu")
+      : friends.length ? friends.slice(0, 2).map(member => member.name).join(" en ") +
+        (friends.length > 2 ? " +" + (friends.length - 2) : "") + " online"
       : label + " · Bekijk je groep";
     ui("home").classList.toggle("online", !!members.length);
     ui("members").replaceChildren(...friends.sort((first, second) => second.training - first.training).map(member => {
@@ -83,21 +91,23 @@
       row.append(member.name, badge);
       return row;
     }));
-    ui("note").textContent = !connection ? "Daag je vrienden uit in de groepschat of zet je online status aan."
+    ui("note").textContent = !connection ? "Verbind je groep om te zien wie online is. Zonder server kun je via Stand finishtijden delen."
       : !members.length ? "Nog geen livegegevens. Controleer je verbinding."
       : !friends.length ? "Alleen jij bent online. Deel de liveverbinding met je groep."
       : done ? "Je bent klaar voor vandaag. Hoe staat de rest ervoor?"
-      : lead ? "Ben jij de volgende?" : "Jij kunt de eerste zijn. Wie haakt aan?";
+      : lead ? "Ben jij de volgende?" : "Wie traint er mee?";
     ui("go").textContent = done ? "Dagstand" : lead ? "Train mee" : "Start training";
     ui("setup").hidden = !!connection;
     ui("connected").hidden = !connection;
+    if (state.onboardingComplete) refreshScoreViews();
     if (!connection) return;
     ui("host").textContent = connection.host;
     ui("alerts").checked = connection.alerts;
     ui("push").hidden = !connection.alerts || !ready || !("PushManager" in window) ||
       !("Notification" in window) || !("serviceWorker" in navigator);
     ui("push").textContent = subscribed ? "Pushmeldingen uitzetten" : "Ook bij gesloten app";
-    ui("info").textContent = !connection.alerts ? "Je status blijft zichtbaar, meldingen staan uit."
+    ui("info").textContent = !connection.shareScores ? "Ook finishtijden delen? Stop met delen en verbind opnieuw."
+      : !connection.alerts ? "Je status blijft zichtbaar, meldingen staan uit."
       : subscribed ? "Pushmeldingen staan aan. Maximaal één per vriend per tien minuten."
       : "Meldingen in de app staan aan." + (ui("push").hidden && ready
         ? " Voor push op iPhone: zet Pressure op je beginscherm en open de app daar." : "");
@@ -139,6 +149,12 @@
           typeof member.name === "string" && member.name.length <= 40) ||
           typeof result.key !== "string") throw new Error();
       members = result.members;
+      scoresDay = result.day;
+      scores = Array.isArray(result.scores) ? result.scores.filter(item =>
+        typeof item?.userId === "string" && /^score_[a-z0-9_-]{10,64}$/i.test(item.userId) &&
+        typeof item.displayName === "string" && item.displayName.length <= 40 &&
+        Number.isInteger(item.checksCompleted) && item.checksCompleted >= 0 && item.checksCompleted <= 4
+      ) : [];
       publicKey = result.key;
       subscribed = result.subscribed && session.push;
       alerts();
@@ -165,7 +181,7 @@
       render();
       return;
     }
-    const activity = movingUntil > Date.now() ? "training" : "online";
+    const activity = movingUntil > Date.now() && remainingChecks() ? "training" : "online";
     if (!pending && (Date.now() >= nextPoll || (status !== "failed" && status !== activity))) void poll(activity);
     alerts();
     render();
@@ -207,7 +223,7 @@
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("pressure-live:" + group));
     if (group !== state.group.id || connection) return;
     const room = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
-    connection = { host, room, group, device: crypto.randomUUID(), user: state.user.id, alerts: true, push: false };
+    connection = { host, room, group, device: crypto.randomUUID(), user: state.user.id, alerts: true, push: false, shareScores: true };
     save();
     refresh();
     ui("alerts").focus();
@@ -288,6 +304,12 @@
   document.querySelector("#notifications-button").onclick = openSettings;
   window.pressurePulse = {
     refresh, disconnect,
+    completed() {
+      movingUntil = nextPoll = 0;
+      refresh();
+    },
+    connected: () => Boolean(connection?.group === state.group.id && members.length && scoresDay === localDay()),
+    scores: () => connection?.group === state.group.id && scoresDay === localDay() ? scores : [],
     moving() {
       if (!connection || !canTrack()) return;
       movingUntil = Date.now() + 15000;
@@ -307,6 +329,7 @@
     if (connection && !event.newValue) {
       connection = null;
       members = [];
+      scores = [];
       publicKey = "";
       subscribed = pending = false;
       refresh();

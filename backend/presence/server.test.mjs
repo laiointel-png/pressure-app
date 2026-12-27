@@ -52,4 +52,15 @@ test("eight people, scoped status, push cooldown, exit, expiry and malformed inp
   time += 600000;
   await post(0, "training");
   assert.equal(deliveries.length, 7);
+  const score = { id: "score_" + randomUUID(), checks: 4, finishedAt: time, durationMs: 120000 };
+  await post(1, "online", { score });
+  await post(1, "away");
+  time += 601000;
+  const view = await post(2, "online");
+  assert.equal(view.members.length, 1);
+  assert.deepEqual(view.scores, [{ userId: score.id, checksCompleted: 4, displayName: "Lid 1",
+    finishedAt: score.finishedAt, durationMs: score.durationMs }]);
+  assert.deepEqual((await post(2, "online", { day: "2026-12-17" })).scores, []);
+  await post(1, "leave");
+  assert.deepEqual((await post(2, "online")).scores, []);
 });

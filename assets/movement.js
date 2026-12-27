@@ -81,6 +81,8 @@ class RepCounter {
 
   interrupt() {
     this.expected = "start";
+    this.departure = null;
+    this.lastDuration = null;
     this.tooFast = false;
     this.candidate = null;
     this.standing = null;
@@ -103,6 +105,10 @@ class RepCounter {
       return;
     }
     this.lastSeen = now;
+    if (this.expected === "bottom") {
+      if (phase === "top") this.departure = null;
+      else this.departure ??= now;
+    }
     if (phase !== this.candidate) {
       this.candidate = phase;
       this.since = now;
@@ -120,7 +126,8 @@ class RepCounter {
       this.tooFast = false;
       this.expected = "return";
     } else if (this.expected !== "bottom" && phase === "top") {
-      this.tooFast = this.expected === "return" && now - this.started < 450;
+      if (this.expected === "return") this.lastDuration = now - (this.departure ?? this.started);
+      this.tooFast = this.expected === "return" && this.lastDuration < 450;
       if (this.expected === "return" && !this.tooFast) this.count++;
       this.expected = "bottom";
       this.started = now;

@@ -18,6 +18,12 @@ const exercisePoses = {
 };
 
 function renderMovementExample(movement, weighted) {
+  const [muscles, mistake] = {
+    squat: ["Bovenbenen en billen", "Niet halverwege stoppen. Kom weer rechtop."],
+    hinge: ["Hamstrings en billen", "Maak er geen squat van. Beweeg vanuit je heupen."],
+    pushup: ["Borst en triceps", "Laat je heupen niet zakken. Houd je romp in één lijn."],
+    lunge: ["Bovenbenen en billen", "Sla de terugweg niet over. Kom na elke stap rechtop."],
+  }[movement];
   const [start, bottom] = exercisePoses[movement];
   const animate = (attribute, from, to) =>
     `<animate attributeName="${attribute}" dur="3.2s" repeatCount="indefinite" keyTimes="0;0.12;0.5;0.62;1" values="${from};${from};${to};${to};${from}"/>`;
@@ -42,7 +48,9 @@ function renderMovementExample(movement, weighted) {
       ${line("#ffc4a5", 11, pose => [...pose.shoulder, ...pose.arm])}
       ${weighted ? disk(13, "#807f99", pose => pose.arm.slice(-2)) + disk(5, "#201f29", pose => pose.arm.slice(-2)) : ""}
     </svg>
-    <button class="example-toggle" type="button"></button>`;
+    <button class="example-toggle" type="button"></button>
+    <div class="form-tip"><strong>${muscles}</strong><p><b>Let op</b> · ${mistake}</p>
+      <p>Richttempo: 3,2 seconden per herhaling, net als in het voorbeeld.</p></div>`;
   panel.hidden = false;
   const animation = panel.querySelector("svg");
   const button = panel.querySelector("button");

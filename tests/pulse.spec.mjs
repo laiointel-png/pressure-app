@@ -85,6 +85,18 @@ test("two browsers join by invitation, opt in and train together", async ({ brow
     await friend.evaluate(() => showScreen("group"));
     await expect(friend.locator("#pulse-members")).toHaveText("SamOnline");
     await expect(friend.locator("#pulse-toast")).toBeHidden();
+    await page.evaluate(() => {
+      state.todayChecks = 4;
+      workout.finishedAt = Date.now();
+      workout.startedAt = workout.finishedAt - 135000;
+      saveWorkout();
+      showScreen("home");
+    });
+    await expect(friend.locator("#group-finish")).toContainText("2 min 15 s", { timeout: 16000 });
+    await expect(friend.locator("#group-finish")).toContainText("Sam");
+    await friend.click("#group-scores");
+    await expect(friend.locator("#rank-finish time")).toHaveCount(1);
+    await friend.click('[data-screen-target="group"]');
     await friend.click("#pulse-settings summary");
     await friend.uncheck("#pulse-alerts");
     await friend.reload();

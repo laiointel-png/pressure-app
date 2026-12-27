@@ -29,6 +29,15 @@ een betaling. Gebruik een apart subdomein met HTTPS, niet de WordPress-map.
 
 ## Gedrag en beperkingen
 
+- Bij opnieuw verbinden deelt de app de dagscore met een willekeurig dag-ID,
+  finishtijd en duur (inclusief pauzes). Met de aparte check-in-API blijven
+  scores via die API lopen. De tijden komen van de toestellen, niet van een
+  wedstrijdofficial. Open je groep opnieuw als je dienst herstart is.
+- Na sluiten verdwijnt de online status, maar de dagscore blijft beschikbaar
+  voor dezelfde dag. Bij stoppen met delen wist de dienst de score zodra het
+  afmeldbericht aankomt. Bij een volgende aanvraag vervallen scores na 26 uur
+  zonder contact. Eerder handmatig verstuurde links blijven bestaan.
+
 - Per toestel één actieve groep. Online vervalt na 25 seconden zonder contact.
   Een herkende neerwaartse fase start de trainingsstatus, niet het openen van
   de camera. Zichtbare apps verversen elke vijf seconden.
@@ -36,7 +45,7 @@ een betaling. Gebruik een apart subdomein met HTTPS, niet de WordPress-map.
   Test met twee toestellen: één op de achtergrond, één start een oefening.
   De melding opent de groep en vraagt niet direct cameratoegang.
 - Eén instantie, geen database. Namen en status staan alleen in het geheugen.
-  Zonder push vervallen inactieve records na tien minuten, met push na zeven
+  Zonder push of score vervallen inactieve records na tien minuten, met push na zeven
   dagen; opschoning bij het volgende groepsverzoek. Een herstart wist alle
   registraties: open de app opnieuw en schakel push opnieuw in. Voor stabiele
   sleutels kun je een eigen paar als `VAPID_PRIVATE_KEY` en `VAPID_PUBLIC_KEY`

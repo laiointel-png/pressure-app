@@ -41,6 +41,10 @@ The app persists user + group configuration in `localStorage` under `pressure.mv
 
 ## Team scores
 
+The finish board orders completed workouts by finish time in the viewer's time zone. Duration runs from the first detected descent through the final required rep, including breaks, not the confirmation tap. The quickest duration is shown separately. Times come from device clocks and are not proof for billing. The camera's 3.2 s reference matches the example; only a cycle shorter than 450 ms is rejected for speed.
+
+For opt-in online status and automatic day scores without the prototype API, run the [group presence service](backend/presence/README.md). Static Pages alone does not sync devices.
+
 On GitHub Pages, join the same group using the full invitation link. After finishing an exercise, go to Rank → Vandaag → Deel mijn stand. Send the copied link privately. Friends can open it in the browser they joined with or paste it into the day board. Updates require a new link. The fragment contains the display name, group ID, day, a random daily score ID and the exercise count. Links are self-reported, can be edited and never affect billing, personal workout credit or total points.
 
 With the prototype API configured, the group and day board refresh every 15 seconds while visible. Run a single backend process on a trusted test network only. The JSON prototype has no production authentication or access control. For the two-browser integration test, point PRESSURE_TEST_API at a disposable local API with the test site's origin allowed, then run `npx playwright test tests/team.spec.mjs`.

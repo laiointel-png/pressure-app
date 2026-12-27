@@ -331,10 +331,11 @@
           <button type="button" class="routine-link" id="group-routine"></button>
           <section class="content-card pulse" aria-labelledby="pulse-title">
             <div class="pulse-row">
-              <h2 id="pulse-title">Samen trainen</h2>
+              <h2 id="pulse-title">Nu in je groep</h2>
               <span id="pulse-stat" role="status">Niet verbonden</span>
             </div>
             <ul id="pulse-members" aria-label="Nu online"></ul>
+            <div id="group-finish" class="finish-board" hidden></div>
             <p id="pulse-note">Daag je vrienden uit in de groepschat of zet je online status aan.</p>
             <div class="pulse-row">
               <button class="primary-button" id="pulse-go" type="button">Start training</button>
@@ -346,7 +347,7 @@
                 <p>Vraag om de livelink in jullie groepschat. Open die op dit toestel, dan staat het adres hier al ingevuld.</p>
                 <label for="pulse-url">Liveverbinding van je groep</label>
                 <input type="url" autocomplete="off" id="pulse-url" placeholder="https://…" aria-describedby="pulse-help" />
-                <p id="pulse-help">Je deelt je status alleen met je actieve groep. Wisselen stopt het delen en de meldingen. Gebruik alleen de server van je groepsbeheerder. Je deelt je voornaam, online status en of je traint of klaar bent. Geen camerabeelden.</p>
+                <p id="pulse-help">Gebruik alleen de server van je groepsbeheerder. Je actieve groep ziet je voornaam, status, dagscore, finishtijd en duur. Geen camerabeelden. Je score blijft na afsluiten vandaag zichtbaar. Wisselen stopt het delen.</p>
                 <button class="secondary-button" id="pulse-enable" type="button">Deel mijn status</button>
               </div>
               <div id="pulse-connected" hidden>
@@ -477,6 +478,10 @@
             <video class="camera-video" id="camera-video" autoplay muted playsinline aria-label="Live camera preview"></video>
             <canvas class="vision-overlay" id="vision-overlay" aria-hidden="true"></canvas>
             <button class="camera-tap-layer" id="camera-ui-toggle" type="button" aria-label="Camerabediening" aria-expanded="true"></button>
+            <div id="tempo" role="group" aria-label="Tempo per herhaling">
+              <div><strong id="tempo-phase"></strong><span id="tempo-speed"></span></div>
+              <div class="tempo-track" aria-hidden="true"><i></i><i></i><i></i></div>
+            </div>
             <header class="camera-top">
               <button class="icon-button muted" id="back-home" type="button" aria-label="Terug naar vandaag">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -597,6 +602,7 @@
             <button type="button" id="rank-total" aria-pressed="false">Totaal</button>
           </div>
           <p id="score-status" role="status"></p>
+          <div id="rank-finish" class="finish-board" hidden></div>
           <ol class="leaderboard-list" id="leaderboard-list" aria-label="Ranglijst"></ol>
         </section>
 

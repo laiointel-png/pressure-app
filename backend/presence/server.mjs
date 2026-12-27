@@ -48,11 +48,13 @@ export function createPresence({ groupId, origin = new URL(site).origin, now = D
         (subscription != null && !validSubscription(subscription))) return respond(400);
     const timestamp = now();
     for (const [id, person] of people) {
-      if (timestamp - person.seen >= (person.subscription ? retention : cooldown)) people.delete(id);
+      if (person.score && timestamp - person.seen > 26 * 3600000) delete person.score;
+      if (!person.score && timestamp - person.seen >= (person.subscription ? retention : cooldown)) people.delete(id);
     }
     const person = people.get(device) || { lastStart: -Infinity };
     if (status === "leave") {
       delete person.subscription;
+      delete person.score;
       person.until = 0;
       return respond(200);
     }
@@ -68,6 +70,23 @@ export function createPresence({ groupId, origin = new URL(site).origin, now = D
       person.requests = 0;
     }
     if (++person.requests > 20) return respond(429);
+    if (typeof data.day !== "string" || !/^\d{4}-\d{1,2}-\d{1,2}$/.test(data.day)) return respond(400);
+    if (data.day !== person.day) delete person.score;
+    if (data.score) {
+      const { id, checks, finishedAt, durationMs } = data.score;
+      if (typeof id !== "string" || !/^score_[a-z0-9_-]{10,64}$/i.test(id) ||
+          !Number.isInteger(checks) || checks < 0 || checks > 4) return respond(400);
+      if (!person.score || person.score.checksCompleted < checks) {
+        person.score = { userId: id, checksCompleted: checks };
+        if (checks === 4 && Number.isSafeInteger(finishedAt) && finishedAt <= timestamp + 60000 &&
+            finishedAt >= timestamp - 26 * 3600000) {
+          person.score.finishedAt = finishedAt;
+          if (Number.isSafeInteger(durationMs) && durationMs > 0 && durationMs <= 26 * 3600000) {
+            person.score.durationMs = durationMs;
+          }
+        }
+      }
+    }
     const started = status === "training" && (person.status !== status || person.until <= timestamp);
     Object.assign(person, { status, name: data.name.trim(), until: timestamp + lifetime,
       seen: timestamp, finished: Boolean(data.finished), day: data.day });
@@ -87,7 +106,10 @@ export function createPresence({ groupId, origin = new URL(site).origin, now = D
     const members = [...people.values()].filter(member => member.until > timestamp)
       .map(member => ({ name: member.name, me: person === member, training: member.status === "training",
         start: member.status === "training" && timestamp - member.lastStart < 30_000 ? member.lastStart : 0 }));
-    respond(200, { members, key: keys.publicKey, subscribed: Boolean(person.subscription) });
+    const scores = [...people.values()]
+      .filter(member => member !== person && member.score && member.day === data.day)
+      .map(member => ({ ...member.score, displayName: member.name }));
+    respond(200, { members, scores, day: data.day, key: keys.publicKey, subscribed: Boolean(person.subscription) });
   }
 
   return createServer(async (request, response) => {

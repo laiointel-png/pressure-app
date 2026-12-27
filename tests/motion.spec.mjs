@@ -207,6 +207,7 @@ test("camera counts each exercise, pauses for examples and saves completed steps
     await setPose(false);
     await expectPhase("bottom");
     await expect(page.locator("#camera-record-label")).toHaveText("Omlaag");
+    await expect(page.locator("#tempo-phase")).toContainText("Startpositie");
     if (!index) {
       await page.click("#camera-example");
       await setPose(true);
@@ -220,7 +221,8 @@ test("camera counts each exercise, pauses for examples and saves completed steps
       await setPose(true);
       await expectPhase("return");
       await expect(page.locator("#camera-record-label")).toHaveText("Omhoog");
-      await expect.poll(() => page.evaluate(() => performance.now() - vision.counter.started)).toBeGreaterThan(450);
+      await expect(page.locator("#tempo-phase")).toContainText("Omhoog");
+      await expect.poll(() => page.evaluate(() => performance.now() - vision.counter.departure)).toBeGreaterThan(450);
       await setPose(false);
       await expect(page.locator("#rep-count")).toContainText(`${count} / 10`);
       if (count === 1 && index === 0) {
@@ -239,7 +241,11 @@ test("camera counts each exercise, pauses for examples and saves completed steps
     }
   }
   await expect(page.locator("#screen-success")).toBeVisible();
+  await expect(page.locator("#success-copy")).toContainText("inclusief pauzes");
+  const finish = await page.evaluate(() => myFinish());
+  expect(finish.durationMs).toBeGreaterThan(40 * 450);
   await page.goto("/#home");
   await page.reload();
   await expect(page.locator("#hero-check-count")).toHaveText("4/4");
+  expect(await page.evaluate(() => myFinish())).toEqual(finish);
 });
