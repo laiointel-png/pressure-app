@@ -1381,6 +1381,8 @@ function closeSheet() {
   const sheet = document.querySelector("#action-sheet");
   if (!sheet) return;
   const example = document.querySelector("#movement-example");
+  releaseExample?.();
+  releaseExample = null;
   example.hidden = true;
   example.replaceChildren();
   document.querySelector("#score-copy").hidden = true;
@@ -3285,19 +3287,22 @@ function handleExerciseClick(index) {
   else showExample(index);
 }
 
+let releaseExample;
+
 function showExample(index = state.activeExerciseIndex) {
   const exercise = exercises[index];
   const canStart = index === state.todayChecks && !activeCameraScreen();
   vision.counter.interrupt();
   showSheet({
-    label: index < state.todayChecks ? "Vandaag afgerond" : "Voorbeeld · zijaanzicht",
+    label: index < state.todayChecks ? "Vandaag afgerond" : "Voorbeeld · 3,2 s per herhaling",
     title: exercise.title,
     message: exercise.instruction,
     primary: canStart ? "Start oefening" : "Terug naar training",
     onPrimary: canStart ? openCamera : null,
   });
   document.querySelector("#sheet-secondary").hidden = !canStart;
-  renderMovementExample(exercise.movement, exercise.equipment === "dumbbell");
+  releaseExample?.();
+  releaseExample = renderMovementExample(exercise);
 }
 
 function normalizeDetections(payload) {

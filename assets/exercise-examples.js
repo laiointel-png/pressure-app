@@ -17,7 +17,10 @@ const exercisePoses = {
   ],
 };
 
-function renderMovementExample(movement, weighted) {
+function renderMovementExample(exercise) {
+  const { movement } = exercise;
+  const weighted = exercise.equipment === "dumbbell";
+  const clip = exercise.id || movement;
   const [muscles, mistake] = {
     squat: ["Bovenbenen en billen", "Niet halverwege stoppen. Kom weer rechtop."],
     hinge: ["Hamstrings en billen", "Maak er geen squat van. Beweeg vanuit je heupen."],
@@ -39,6 +42,8 @@ function renderMovementExample(movement, weighted) {
   }
   const panel = document.querySelector("#movement-example");
   panel.innerHTML = `
+    <div class="form-stage">
+    <video muted loop playsinline preload="auto" aria-describedby="sheet-message" hidden></video>
     <svg viewBox="0 0 250 205" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
       <path d="M22 193H228" stroke="#52515c" stroke-width="2"/>
       ${start.rear ? line("#9391a3", 12, pose => [...pose.hip, ...pose.rear]) : ""}
@@ -48,17 +53,106 @@ function renderMovementExample(movement, weighted) {
       ${line("#ffc4a5", 11, pose => [...pose.shoulder, ...pose.arm])}
       ${weighted ? disk(13, "#807f99", pose => pose.arm.slice(-2)) + disk(5, "#201f29", pose => pose.arm.slice(-2)) : ""}
     </svg>
-    <button class="example-toggle" type="button"></button>
-    <div class="form-tip"><strong>${muscles}</strong><p><b>Let op</b> · ${mistake}</p>
-      <p>Richttempo: 3,2 seconden per herhaling, net als in het voorbeeld.</p></div>`;
+    </div>
+    <div class="form-controls">
+      <button class="example-toggle" type="button"></button>
+      <button class="form-speed" type="button" aria-label="½× · Halve snelheid" aria-pressed="false" hidden>½×</button>
+      <button class="form-angle" type="button" aria-label="Schuin aanzicht" aria-pressed="false" hidden>Schuin</button>
+    </div>
+    <input class="form-seek" type="range" min="0" max="100" step="1" value="0" aria-label="Positie in de beweging" hidden>
+    <div class="form-tip"><strong>${muscles}</strong><p><b>Let op</b> · ${mistake}</p></div>`;
   panel.hidden = false;
   const animation = panel.querySelector("svg");
-  const button = panel.querySelector("button");
-  function setPaused(paused) {
-    if (paused) animation.pauseAnimations();
+  const video = panel.querySelector("video");
+  const button = panel.querySelector(".example-toggle");
+  const speed = panel.querySelector(".form-speed");
+  const angle = panel.querySelector(".form-angle");
+  const seek = panel.querySelector(".form-seek");
+  let paused = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let slow = false;
+  let diagonal = false;
+  let position = 0;
+  let download;
+  let objectUrl;
+  video.muted = true;
+  video.setAttribute("aria-label", exercise.title + " · uitvoering");
+
+  function playback(stop) {
+    paused = stop;
+    if (paused || !video.hidden) animation.pauseAnimations();
     else animation.unpauseAnimations();
-    button.textContent = paused ? "Voorbeeld afspelen" : "Voorbeeld pauzeren";
+    button.textContent = paused ? "Afspelen" : "Pauzeren";
+    button.setAttribute("aria-label", "Voorbeeld " + button.textContent.toLowerCase());
+    if (paused) video.pause();
+    else if (!video.hidden && objectUrl) video.play().catch(error => {
+      if (error.name !== "AbortError" && video.isConnected) playback(true);
+    });
   }
-  setPaused(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-  button.onclick = () => setPaused(!animation.animationsPaused());
+
+  function releaseView() {
+    video.pause();
+    download?.abort();
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    objectUrl = null;
+  }
+
+  async function loadView() {
+    releaseView();
+    angle.setAttribute("aria-pressed", String(diagonal));
+    download = new AbortController();
+    const { signal } = download;
+    try {
+      const response = await fetch("./assets/form/" + clip + (diagonal ? "-angle.mp4" : "-side.mp4"), { signal });
+      if (!response.ok) throw new Error("Voorbeeld niet beschikbaar");
+      const data = await response.blob();
+      if (signal.aborted || !video.isConnected) return;
+      objectUrl = URL.createObjectURL(data.slice(0, data.size, "video/mp4"));
+      video.src = objectUrl;
+    } catch {
+      if (!signal.aborted) fallback();
+    }
+  }
+
+  video.onloadeddata = () => {
+    if (!video.isConnected || !objectUrl) return;
+    video.hidden = false;
+    animation.style.display = "none";
+    angle.hidden = speed.hidden = seek.hidden = false;
+    video.playbackRate = slow ? 0.5 : 1;
+    video.currentTime = position * video.duration;
+    playback(paused);
+  };
+  function fallback() {
+    if (!video.isConnected) return;
+    releaseView();
+    video.hidden = angle.hidden = speed.hidden = seek.hidden = true;
+    animation.style.display = "";
+    playback(paused);
+  }
+  video.onerror = fallback;
+  video.ontimeupdate = () => {
+    if (!paused && !video.paused && !video.seeking && video.duration) {
+      position = video.currentTime / video.duration;
+      seek.value = Math.round(position * 100);
+    }
+  };
+  button.onclick = () => playback(!paused);
+  speed.onclick = () => {
+    slow = !slow;
+    speed.setAttribute("aria-pressed", String(slow));
+    video.playbackRate = slow ? 0.5 : 1;
+  };
+  angle.onclick = () => {
+    if (video.duration) position = video.currentTime / video.duration;
+    diagonal = !diagonal;
+    loadView();
+  };
+  seek.oninput = () => {
+    playback(true);
+    position = Math.min(0.999, seek.valueAsNumber / 100);
+    if (video.duration) video.currentTime = position * video.duration;
+  };
+  playback(paused);
+  loadView();
+  return releaseView;
 }

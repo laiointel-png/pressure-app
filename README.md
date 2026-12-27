@@ -72,7 +72,8 @@ The camera screen now uses a pose-first vision layer:
 
 - Live camera preview through `getUserMedia`
 - MediaPipe Pose Landmarker on the front camera for body landmarks
-- Mirrored skeleton overlay, live counter and original SVG examples with playback controls
+- Mirrored skeleton overlay and live counter. Each exercise loads one silent, locally hosted 3D demo on demand. Switch between side and oblique views, pause, scrub or play at half speed. Reduced-motion starts paused; original SVG examples remain as fallback.
+- [TalktoFit source, MIT notice and rendering details](assets/form/LICENSE.txt) for the six demonstrations. No TalktoFit branding or Gym visual GIFs are included.
 - Pick a routine during setup or under Groep → Groep bewerken. Four daily exercises, with 10 (default), 12, 15 or 20 complete repetitions each, unlock completion one step at a time. Use a side view with the whole body in frame.
 - The first completed exercise locks today's routine on this device. Share a fresh full invitation after edits on Pages. Joined members see a read-only routine in the UI; this is not server-side authorization.
 - Without camera access or the pose model, examples still work but no repetitions are awarded.

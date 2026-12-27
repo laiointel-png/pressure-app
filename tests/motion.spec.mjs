@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
 
+const app = process.env.PRESSURE_TEST_SITE || "/";
+
 const poses = {
   squat: [
     [[120, 40], [120, 100], [120, 145], [120, 190]],
@@ -31,7 +33,7 @@ function landmarks(movement, down, aspect = 1) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/#onboard");
+  await page.goto(app + "#onboard");
   await page.fill("#onboard-name", "Tessa");
   await page.fill("#onboard-group-name", "Testteam");
   await page.click("#onboard-submit");
@@ -134,24 +136,57 @@ test("front squat uses hip drop and knee compression even when ankles leave the 
   expect(result).toEqual([0, 0, 0, 0, 1, 2, 2]);
 });
 
-test("all four examples work without camera access and respect reduced motion", async ({ page }) => {
+test("six examples play without camera access and respect reduced motion", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 320, height: 568 });
-  const panels = new Set();
-  for (const selector of ["#home-example", ...[1, 2, 3].map(index => `[data-exercise-index="${index}"]`)]) {
-    const trigger = page.locator(selector);
+  const video = page.locator("#movement-example video");
+  for (const [index, clip] of [[0, "squat"], [1, "hinge"], [2, "pushup"], [3, "lunge"], [0, "air"], [2, "morning"]]) {
+    if (clip === "air") {
+      await page.evaluate(() => {
+        state.group.routine = templateRoutine(routineTemplates.find(item => item.id === "home"));
+        updateHome();
+      });
+    }
+    const trigger = page.locator(index ? `[data-exercise-index="${index}"]` : "#home-example");
+    const side = page.waitForRequest("**/form/" + clip + "-side.mp4");
     await trigger.click();
-    const animation = page.locator("#movement-example svg");
-    await expect(animation).toBeVisible();
-    expect(await animation.evaluate(element => element.animationsPaused())).toBe(true);
-    panels.add(await animation.innerHTML());
+    await side;
+    await expect(video).toBeVisible();
+    await expect(video).toHaveJSProperty("paused", true);
+    await page.getByRole("button", { name: /Halve snelheid/ }).click();
+    const seek = page.getByRole("slider", { name: "Positie in de beweging" });
+    await seek.fill("50");
+    const midpoint = clip === "lunge" ? 3.2 : 1.6;
+    await expect(video).toHaveJSProperty("currentTime", midpoint);
+    const source = await video.getAttribute("src");
+    const angle = page.waitForRequest("**/form/" + clip + "-angle.mp4");
+    await page.getByRole("button", { name: "Schuin aanzicht" }).click();
+    await angle;
+    await expect(video).not.toHaveAttribute("src", source);
+    await expect(video).toHaveJSProperty("currentTime", midpoint);
+    await expect(video).toHaveJSProperty("playbackRate", 0.5);
+    await expect(video).toHaveJSProperty("paused", true);
     await page.getByRole("button", { name: "Voorbeeld afspelen" }).click();
-    expect(await animation.evaluate(element => element.animationsPaused())).toBe(false);
+    await expect.poll(() => video.evaluate(element => element.currentTime)).toBeGreaterThan(midpoint);
+    await seek.press("ArrowRight");
+    await expect(video).toHaveJSProperty("paused", true);
     await page.keyboard.press("Escape");
     await expect(trigger).toBeFocused();
+    await expect(video).toHaveCount(0);
   }
-  expect(panels.size).toBe(4);
   await expect(page.locator("#hero-check-count")).toHaveText("0/4");
+});
+
+test("examples fall back to a controllable SVG when video is unavailable", async ({ page }) => {
+  await page.route("**/form/*.mp4", route => route.abort());
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.click("#home-example");
+  const animation = page.locator("#movement-example svg");
+  await expect(animation).toBeVisible();
+  await expect(page.locator(".form-angle")).toBeHidden();
+  expect(await animation.evaluate(element => element.animationsPaused())).toBe(true);
+  await page.getByRole("button", { name: "Voorbeeld afspelen" }).click();
+  expect(await animation.evaluate(element => element.animationsPaused())).toBe(false);
 });
 
 test("permission denial never earns credit and retry requests camera again", async ({ page }) => {
@@ -244,7 +279,7 @@ test("camera counts each exercise, pauses for examples and saves completed steps
   await expect(page.locator("#success-copy")).toContainText("inclusief pauzes");
   const finish = await page.evaluate(() => myFinish());
   expect(finish.durationMs).toBeGreaterThan(40 * 450);
-  await page.goto("/#home");
+  await page.goto(app + "#home");
   await page.reload();
   await expect(page.locator("#hero-check-count")).toHaveText("4/4");
   expect(await page.evaluate(() => myFinish())).toEqual(finish);
