@@ -30,6 +30,7 @@ jobs:
           node --check assets/pulse.js
           node --check sw.js
           node --check backend/presence/server.mjs
+          node --check backend/presence/worker.mjs
           node --check assets/movement.js
           node --check assets/exercise-examples.js
           node scripts/a11y_check.mjs

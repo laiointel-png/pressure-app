@@ -20,7 +20,16 @@ test("group challenge works without a server or permissions", async ({ page }) =
     Object.defineProperty(navigator, "share", { value: async ({ text }) => { window.shared = text; } });
   });
   await page.click("#notifications-button");
-  await expect(page.locator("#pulse-settings summary")).toBeFocused();
+  await expect(page.locator("#pulse-settings > summary")).toBeFocused();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+      writeText: async value => { window.idCopied = value === state.group.id; },
+    } });
+  });
+  await page.click("#pulse-admin summary");
+  await page.click("#pulse-copy-id");
+  await expect(page.locator("#pulse-copy-status")).toContainText("gekopieerd");
+  expect(await page.evaluate(() => window.idCopied)).toBe(true);
   await page.fill("#pulse-url", "http://example.org");
   await page.click("#pulse-enable");
   await expect(page.locator("#pulse-error")).toContainText("https://");
@@ -43,12 +52,13 @@ test("two browsers join by invitation, opt in and train together", async ({ brow
   const host = "http://127.0.0.1:" + server.address().port;
   try {
     await setup(friend, "Noor", invite);
-    await page.click("#pulse-settings summary");
+    await page.click("#pulse-settings > summary");
     await page.fill("#pulse-url", host);
     await page.click("#pulse-enable");
     await expect(page.locator("#pulse-stat")).toHaveText("1 online");
     await friend.goto("/#group?live=" + encodeURIComponent(host));
     await expect(friend.locator("#pulse-url")).toHaveValue(host);
+    await expect(friend.locator("#pulse-admin")).toBeHidden();
     await expect(friend.locator("#pulse-stat")).toHaveText("Niet verbonden");
     await friend.click("#pulse-enable");
     await expect(friend.locator("#pulse-stat")).toHaveText("2 online");
@@ -97,11 +107,11 @@ test("two browsers join by invitation, opt in and train together", async ({ brow
     await friend.click("#group-scores");
     await expect(friend.locator("#rank-finish time")).toHaveCount(1);
     await friend.click('[data-screen-target="group"]');
-    await friend.click("#pulse-settings summary");
+    await friend.click("#pulse-settings > summary");
     await friend.uncheck("#pulse-alerts");
     await friend.reload();
     await expect(friend.locator("#pulse-alerts")).not.toBeChecked();
-    await friend.click("#pulse-settings summary");
+    await friend.click("#pulse-settings > summary");
     await friend.click("#pulse-off");
     await friend.reload();
     await expect(friend.locator("#pulse-stat")).toHaveText("Niet verbonden");

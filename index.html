@@ -349,6 +349,12 @@
                 <input type="url" autocomplete="off" id="pulse-url" placeholder="https://…" aria-describedby="pulse-help" />
                 <p id="pulse-help">Gebruik alleen de server van je groepsbeheerder. Je actieve groep ziet je voornaam, status, dagscore, finishtijd en duur. Geen camerabeelden. Je score blijft na afsluiten vandaag zichtbaar. Wisselen stopt het delen.</p>
                 <button class="secondary-button" id="pulse-enable" type="button">Deel mijn status</button>
+                <details id="pulse-admin">
+                  <summary>Zelf een server koppelen</summary>
+                  <p>Gebruik het privé-ID als servergeheim PRESSURE_GROUP_ID. Wie dit ID heeft, kan meedoen. Deel het niet in de groepschat.</p>
+                  <button class="secondary-button" id="pulse-copy-id" type="button">Kopieer privé-ID</button>
+                  <p id="pulse-copy-status" role="status"></p>
+                </details>
               </div>
               <div id="pulse-connected" hidden>
                 <p id="pulse-host"></p>

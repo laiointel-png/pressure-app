@@ -72,7 +72,7 @@
       : status === "failed" ? "Offline" : "Verbinden…";
     const ready = Boolean(connection && publicKey);
     const done = !remainingChecks();
-    const snapshot = JSON.stringify([label, friends, done, ready, subscribed, connection?.alerts, scoresDay, scores]);
+    const snapshot = JSON.stringify([state.group.id, state.group.joined, label, friends, done, ready, subscribed, connection?.alerts, scoresDay, scores]);
     if (signature === snapshot) return;
     signature = snapshot;
     ui("stat").textContent = label;
@@ -98,6 +98,7 @@
       : lead ? "Ben jij de volgende?" : "Wie traint er mee?";
     ui("go").textContent = done ? "Dagstand" : lead ? "Train mee" : "Start training";
     ui("setup").hidden = !!connection;
+    ui("admin").hidden = Boolean(state.group.joined);
     ui("connected").hidden = !connection;
     if (state.onboardingComplete) refreshScoreViews();
     if (!connection) return;
@@ -109,6 +110,7 @@
     ui("info").textContent = !connection.shareScores ? "Ook finishtijden delen? Stop met delen en verbind opnieuw."
       : !connection.alerts ? "Je status blijft zichtbaar, meldingen staan uit."
       : subscribed ? "Pushmeldingen staan aan. Maximaal één per vriend per tien minuten."
+      : members.length && !publicKey ? "Je krijgt meldingen zolang Pressure open is. Deze server ondersteunt geen push bij een gesloten app."
       : "Meldingen in de app staan aan." + (ui("push").hidden && ready
         ? " Voor push op iPhone: zet Pressure op je beginscherm en open de app daar." : "");
   }
@@ -142,6 +144,14 @@
     try {
       const response = await send(session, activity, session.push ? {} : { subscription: null });
       if (session !== connection || document.hidden) return;
+      if (response.status === 403 || response.status === 503) {
+        disconnect();
+        ui("url").value = session.host;
+        ui("error").textContent = response.status === 403
+          ? "Controleer je actieve groep en de link. De server weigert deze verbinding."
+          : "De liveserver is nog niet klaar. Vraag je groepsmaker de verbinding te controleren.";
+        return;
+      }
       if (!response.ok) throw new Error();
       const result = await response.json();
       if (session !== connection || document.hidden) return;
@@ -204,6 +214,14 @@
       ui("error").textContent = "Andere server? Stop eerst met delen en open de nieuwe link opnieuw.";
     }
   }
+
+  ui("admin").ontoggle = () => { ui("copy-status").textContent = ""; };
+  ui("copy-id").onclick = async () => {
+    if (state.group.joined) return;
+    ui("copy-status").textContent = await copyToClipboard(state.group.id)
+      ? "Privé-ID gekopieerd. Plak het alleen in je serverinstellingen."
+      : "Kopiëren lukt niet. Controleer je klembordrechten.";
+  };
 
   ui("enable").onclick = async () => {
     ui("error").textContent = "";
