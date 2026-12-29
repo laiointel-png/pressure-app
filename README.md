@@ -39,6 +39,12 @@ The planner accepts 5, 10 or 15 minutes, equipment and a training focus. When th
 
 Today's completed sets keep counts, total movement time and speed rejections on this device per group and day. Tempo excludes rests between reps. The app estimates time using at least 3.2 seconds per rep plus three 45-second breaks. Only the owner can review a proposed group workout in the existing editor; it requires a separate save. A started routine stays locked for that day.
 
+## Custom workouts
+
+On Today, choose **Workout maken**. Tap any of the six tracked exercises, including repeats, to build 1–12 sets. Select 5, 8, 10, 12, 15, 20, 25 or 30 reps per set. Drag the handles or use the arrow buttons to reorder. Save to **Mijn workouts** only, or save and apply the routine to the active group as its creator. Onboarding and group forms also have a builder; confirm the form to apply the choice.
+
+The personal library is local to this browser and Pressure user. Updating or deleting a saved copy does not alter a group's scheduled routine. **Los trainen** starts an independent camera session without changing group check-ins, streak or progress. On Pages, share the latest invitation to update a friend's group plan.
+
 ## Persisted onboarding + group config
 
 The app persists user + group configuration in `localStorage` under `pressure.mvp.v1`.
@@ -83,7 +89,7 @@ The camera screen now uses a pose-first vision layer:
 - MediaPipe Pose Landmarker on the front camera for body landmarks
 - Mirrored skeleton overlay and live counter. Each exercise loads one silent, locally hosted 3D demo on demand. Switch between side and oblique views, pause, scrub or play at half speed. Reduced-motion starts paused; original SVG examples remain as fallback.
 - [TalktoFit source, MIT notice and rendering details](assets/form/LICENSE.txt) for the six demonstrations. No TalktoFit branding or Gym visual GIFs are included.
-- Pick a routine during setup or under Groep → Groep bewerken. Four daily exercises, with 10 (default), 12, 15 or 20 complete repetitions each, unlock completion one step at a time. Use a side view with the whole body in frame.
+- Pick a routine during setup or under Groep → Routine wijzigen. The templates have four steps, while custom routines use the actual set count for progress and completion. Use a side view with the whole body in frame.
 - The first completed exercise locks today's routine on this device. Share a fresh full invitation after edits on Pages. Joined members see a read-only routine in the UI; this is not server-side authorization.
 - Without camera access or the pose model, examples still work but no repetitions are awarded.
 - Tap **Stemcoach** beside the camera counter for Dutch spoken counts, framing tips and a goal cue. Off by default, remembered on this device. Uses browser speech synthesis (prefers a local Dutch voice), not microphone input. If speech is unavailable, the visual counter and instructions still work.

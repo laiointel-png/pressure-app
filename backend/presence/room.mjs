@@ -54,14 +54,16 @@ export function createRoom({ room, people, now = Date.now, publicKey = "", notif
     }
     if (++person.requests > 20) return respond(429);
     if (typeof data.day !== "string" || !/^\d{4}-\d{1,2}-\d{1,2}$/.test(data.day)) return respond(400);
-    if (data.day !== person.day) delete person.score;
     if (data.score) {
-      const { id, checks, finishedAt, durationMs } = data.score;
+      const { id, checks, total = 4, finishedAt, durationMs } = data.score;
       if (typeof id !== "string" || !/^score_[a-z0-9_-]{10,64}$/i.test(id) ||
-          !Number.isInteger(checks) || checks < 0 || checks > 4) return respond(400);
-      if (!person.score || person.score.checksCompleted < checks) {
+          !Number.isInteger(total) || total < 1 || total > 12 ||
+          !Number.isInteger(checks) || checks < 0 || checks > total) return respond(400);
+      const previous = data.day === person.day && person.score;
+      if (!previous || (!previous.finishedAt && checks >= previous.checksCompleted)) {
         person.score = { userId: id, checksCompleted: checks };
-        if (checks === 4 && Number.isSafeInteger(finishedAt) && finishedAt <= timestamp + 60000 &&
+        if (total !== 4) person.score.checksTotal = total;
+        if (checks === total && Number.isSafeInteger(finishedAt) && finishedAt <= timestamp + 60000 &&
             finishedAt >= timestamp - 26 * 3600000) {
           person.score.finishedAt = finishedAt;
           if (Number.isSafeInteger(durationMs) && durationMs > 0 && durationMs <= 26 * 3600000) {
@@ -69,10 +71,15 @@ export function createRoom({ room, people, now = Date.now, publicKey = "", notif
           }
         }
       }
+    } else if (data.day !== person.day) {
+      delete person.score;
     }
+    const finished = person.score
+      ? person.score.checksCompleted === (person.score.checksTotal ?? 4)
+      : Boolean(data.finished);
     const started = status === "training" && (person.status !== status || person.until <= timestamp);
     Object.assign(person, { status, name: data.name.trim(), until: timestamp + lifetime,
-      seen: timestamp, finished: Boolean(data.finished), day: data.day });
+      seen: timestamp, finished, day: data.day });
     if (subscription !== undefined) {
       person.subscription = subscription && { endpoint: subscription.endpoint,
         keys: { p256dh: subscription.keys.p256dh, auth: subscription.keys.auth } };

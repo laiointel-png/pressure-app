@@ -29,15 +29,46 @@
     return url.origin;
   }
 
+  function validChecks(checks, total) {
+    return Number.isInteger(total) && total >= 1 && total <= 12 &&
+      Number.isInteger(checks) && checks >= 0 && checks <= total;
+  }
+
+  function readScores(items) {
+    if (!Array.isArray(items)) return [];
+    const result = [];
+    for (const item of items) {
+      const { userId, displayName, checksCompleted, checksTotal = 4, finishedAt, durationMs } = item || {};
+      if (typeof userId !== "string" || !/^score_[a-z0-9_-]{10,64}$/i.test(userId) ||
+          typeof displayName !== "string" || displayName.length > 40 ||
+          !validChecks(checksCompleted, checksTotal)) continue;
+      const score = { userId, displayName, checksCompleted };
+      if (checksTotal !== 4) score.checksTotal = checksTotal;
+      if (checksCompleted === checksTotal && Number.isSafeInteger(finishedAt)) {
+        score.finishedAt = finishedAt;
+        if (Number.isSafeInteger(durationMs) && durationMs > 0) score.durationMs = durationMs;
+      }
+      result.push(score);
+    }
+    return result;
+  }
+
   function send(session, activity, extra = {}) {
     const leaving = activity === "leave" || activity === "away";
     const data = { room: session.room, device: session.device, status: activity };
-    if (!leaving) Object.assign(data, {
-      name: state.user.name.trim().split(/\s+/)[0].slice(0, 40),
-      day: localDay(), finished: !remainingChecks(), ...extra,
-    });
-    if (!leaving && session.shareScores && !state.apiBase && workout.day === data.day) {
-      data.score = { id: dailyScoreId(), checks: state.todayChecks, ...myFinish() };
+    if (!leaving) {
+      const checks = state.todayChecks;
+      const total = exercises.length;
+      const valid = validChecks(checks, total);
+      Object.assign(data, {
+        name: state.user.name.trim().split(/\s+/)[0].slice(0, 40),
+        day: localDay(), finished: valid && checks === total, ...extra,
+      });
+      if (valid && session.shareScores && !state.apiBase && workout.day === data.day) {
+        data.score = { id: dailyScoreId(), checks };
+        if (total !== 4) data.score.total = total;
+        if (data.finished) Object.assign(data.score, myFinish());
+      }
     }
     return fetch(session.host + "/presence", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
@@ -160,11 +191,7 @@
           typeof result.key !== "string") throw new Error();
       members = result.members;
       scoresDay = result.day;
-      scores = Array.isArray(result.scores) ? result.scores.filter(item =>
-        typeof item?.userId === "string" && /^score_[a-z0-9_-]{10,64}$/i.test(item.userId) &&
-        typeof item.displayName === "string" && item.displayName.length <= 40 &&
-        Number.isInteger(item.checksCompleted) && item.checksCompleted >= 0 && item.checksCompleted <= 4
-      ) : [];
+      scores = readScores(result.scores);
       publicKey = result.key;
       subscribed = result.subscribed && session.push;
       alerts();

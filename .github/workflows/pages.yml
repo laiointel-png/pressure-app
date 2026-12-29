@@ -36,6 +36,7 @@ jobs:
           node --check backend/presence/worker.mjs
           node --check assets/movement.js
           node --check assets/exercise-examples.js
+          node --check assets/workout-builder.js
           node scripts/a11y_check.mjs
           npm ci --prefix backend/presence --ignore-scripts
           npm test --prefix backend/presence
@@ -58,7 +59,7 @@ jobs:
           if [ -d stitch-screens ]; then cp -Rv stitch-screens _site/stitch-screens; fi
           SHA="${GITHUB_SHA::7}"
           sed "s/?v=dev\"/?v=${SHA}\"/g" index.html > _site/index.html
-          for asset in styles.css script.js dist/coach.js assets/movement.js assets/exercise-examples.js assets/pulse.js manifest.webmanifest; do
+          for asset in styles.css script.js dist/coach.js assets/movement.js assets/exercise-examples.js assets/workout-builder.js assets/pulse.js manifest.webmanifest; do
             test -s "_site/$asset"
             grep -Fq "\"./${asset}?v=${SHA}\"" _site/index.html
           done

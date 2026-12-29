@@ -50,7 +50,7 @@
             </div>
             <div>
               <h1 id="onboard-title">Samen trainen.<br><span>Elke dag.</span></h1>
-              <p>Vier oefeningen per dag. Solo of samen.</p>
+              <p>Je eigen workout. Solo of samen.</p>
             </div>
           </header>
 
@@ -86,6 +86,7 @@
               </label>
             </div>
             <div id="onboard-create-fields">
+              <button type="button" class="build-button" id="build-onboard">＋ Eigen workout maken</button>
               <details id="onboard-routine" class="routine fold"></details>
               <button type="button" class="coach-setup" id="coach-setup" aria-haspopup="dialog">Laat Pressure mijn workout kiezen</button>
               <label class="daily-deadline">
@@ -227,6 +228,10 @@
             <div id="group-selector-list" aria-labelledby="group-selector-title" role="group"></div>
           </section>
 
+          <div class="workout-tools">
+            <button type="button" class="build-button" id="build-workout">＋ Workout maken</button>
+            <button type="button" id="my-workouts">Mijn workouts</button>
+          </div>
           <section class="workout-hero" aria-labelledby="home-title">
             <strong id="home-group-title" class="team-label"></strong>
             <div>
@@ -256,6 +261,7 @@
               <span id="progress-pill"></span>
             </div>
             <div class="exercise-list" id="exercise-list"></div>
+            <button type="button" class="routine-link" id="edit-workout">Workout aanpassen</button>
           </section>
 
 
@@ -483,6 +489,41 @@
             </div>
             <small class="field-hint" id="import-groups-hint">Import voegt groepen toe (op id) en zet de actieve groep indien meegeleverd.</small>
           </details>
+        </section>
+
+        <section class="screen fullscreen" id="screen-builder" aria-labelledby="builder-title" tabindex="-1">
+          <header class="app-header">
+            <button class="icon-button" id="builder-back" type="button" aria-label="Terug">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18 9 12l6-6"/></svg>
+            </button>
+            <div>
+              <strong id="builder-title">Workout maken</strong>
+              <span id="builder-context"></span>
+            </div>
+          </header>
+          <div id="builder-library" hidden>
+            <button class="build-button" id="builder-new" type="button">＋ Nieuwe workout</button>
+            <p>Op dit apparaat. Los trainen verandert je groepsscore niet.</p>
+            <div id="saved-workouts"></div>
+          </div>
+          <form id="builder-form">
+            <label for="workout-name">Naam van je workout</label>
+            <input id="workout-name" type="text" maxlength="40" placeholder="Bijv. Ochtendkracht" autocomplete="off">
+            <h2>Oefeningen toevoegen</h2>
+            <p>Tik op een oefening. Tik nog eens voor een extra set.</p>
+            <div id="exercise-catalog"></div>
+            <div class="builder-heading">
+              <h2>Jouw volgorde</h2>
+              <strong id="builder-total"></strong>
+            </div>
+            <ol id="builder-steps" aria-label="Oefeningen in je workout"></ol>
+            <p id="builder-empty">Nog geen oefeningen. Kies je eerste oefening hierboven.</p>
+            <div id="builder-footer">
+              <p id="builder-note"></p>
+              <button id="builder-save" type="submit" class="primary-button full-width">Workout opslaan</button>
+              <button id="builder-save-only" type="button">Alleen bewaren in Mijn workouts</button>
+            </div>
+          </form>
         </section>
 
         <section class="screen" id="screen-camera" aria-labelledby="camera-title" tabindex="-1">
@@ -864,7 +905,7 @@
             <div class="hero-copy">
               <span class="section-label">Nieuwe groep</span>
               <h1>Met wie train je?</h1>
-              <p>Iedere groep heeft een eigen dagdoel van vier oefeningen.</p>
+              <p>Kies de oefeningen en het dagdoel van je groep.</p>
             </div>
           </section>
 
@@ -875,6 +916,7 @@
             </label>
             <input id="create-new-toggle" type="checkbox" checked hidden />
             <fieldset class="team-picker" id="create-theme"><legend>Kleur en icoon</legend></fieldset>
+            <button type="button" class="build-button" id="build-create">＋ Eigen workout maken</button>
             <details id="create-routine" class="routine fold"></details>
             <label class="daily-deadline">
               <span>Dagelijkse deadline</span>
@@ -1015,6 +1057,7 @@
 
     <script src="./assets/movement.js?v=dev"></script>
     <script src="./assets/exercise-examples.js?v=dev"></script>
+    <script src="./assets/workout-builder.js?v=dev"></script>
     <script src="./script.js?v=dev" data-coach="./dist/coach.js?v=dev"></script>
     <script src="./assets/pulse.js?v=dev"></script>
   </body>

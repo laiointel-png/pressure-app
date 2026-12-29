@@ -22,7 +22,7 @@ from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, model_validator
 
 try:
     # Always prefer exposing `/api/payments/*` even when Stripe isn't installed.
@@ -87,12 +87,13 @@ def health() -> dict[str, Any]:
 
 class RoutineStep(BaseModel):
     id: Literal["squat", "hinge", "pushup", "lunge", "air", "morning"]
-    reps: Literal[10, 12, 15, 20]
+    reps: Literal[5, 8, 10, 12, 15, 20, 25, 30]
 
 
 class Routine(BaseModel):
     preset: Literal["full", "home", "legs", "duo", "custom"]
-    steps: tuple[RoutineStep, RoutineStep, RoutineStep, RoutineStep]
+    name: str | None = Field(default=None, max_length=40)
+    steps: list[RoutineStep] = Field(min_length=1, max_length=12)
 
 
 class GroupPayload(BaseModel):
@@ -106,7 +107,7 @@ class GroupPayload(BaseModel):
 
     def record(self, previous: dict[str, Any] | None) -> dict[str, Any]:
         existing = previous or {}
-        record = self.model_dump(mode="json")
+        record = self.model_dump(mode="json", exclude_none=True)
         record["join_code"] = self.join_code.strip() or str(existing.get("join_code") or "").strip()
         if self.routine is None:
             record["routine"] = existing.get("routine")
@@ -203,11 +204,17 @@ class CheckinPayload(BaseModel):
     display_name: str = "Jij"
     initial: str = "Y"
     date: str = ""  # YYYY-MM-DD (optional; server will bucket under "today" if empty)
-    checks_completed: int = 0
-    checks_total: int = 4
+    checks_completed: int = Field(default=0, strict=True, ge=0)
+    checks_total: int = Field(default=4, strict=True, ge=1, le=12)
     verified: bool = False
     finishedAt: int | None = None
     durationMs: int | None = None
+
+    @model_validator(mode="after")
+    def validate_checks(self) -> CheckinPayload:
+        if self.checks_completed > self.checks_total:
+            raise ValueError("checks_completed cannot exceed checks_total")
+        return self
 
 
 def _bucket_date(raw: str) -> str:
@@ -242,18 +249,19 @@ def _save_checkin(payload: CheckinPayload) -> dict[str, Any]:
     group_bucket = checkins.setdefault(payload.group_id, {})
     day_bucket = group_bucket.setdefault(bucket, {})
 
+    complete = payload.checks_completed == payload.checks_total
     record = {
         "group_id": payload.group_id,
         "user_id": payload.user_id,
         "display_name": payload.display_name,
         "initial": payload.initial,
         "date": bucket,
-        "checks_completed": max(0, min(payload.checks_completed, payload.checks_total)),
+        "checks_completed": payload.checks_completed,
         "checks_total": payload.checks_total,
-        "verified": bool(payload.verified),
+        "verified": complete and payload.verified,
     }
     previous = day_bucket.get(payload.user_id)
-    if record["checks_completed"] == 4 and payload.finishedAt:
+    if complete and payload.finishedAt:
         record.update(finishedAt=payload.finishedAt, durationMs=payload.durationMs)
     if previous and previous.get("finishedAt"):
         return {"checkin": previous}

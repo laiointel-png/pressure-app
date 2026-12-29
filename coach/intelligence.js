@@ -69,17 +69,17 @@ function technique({ steps, completed, sets }) {
   const { pace, rejected } = stats(sets);
   const guidance = rejected || (pace && pace < 2)
     ? "Probeer het tempo van het voorbeeld: 3,2 seconden per rep."
-    : next ? next.cues[0] + ". " + next.descend : "Je hebt alle vier de oefeningen afgerond.";
+    : next ? next.cues[0] + ". " + next.descend : "Je hebt alle oefeningen afgerond.";
   section.append(element("h3", next ? "Nu · " + next.title + " × " + next.reps : "Training klaar"),
     element("p", guidance));
   return section;
 }
 
-function team({ members, finished }) {
+function team({ members, finished, steps }) {
   const section = element("section", "", "coach-card");
   section.append(element("h3", "Groepsdoel · " + finished + "/" + members + " klaar"),
-    element("p", finished === members ? "Iedereen op de dagstand heeft 4/4 gehaald."
-      : "Haal samen 4/4. Nog " + (members - finished) + " te gaan volgens de dagstand."));
+    element("p", finished === members ? "Iedereen op de dagstand is klaar."
+      : `Haal samen ${steps.length}/${steps.length}. Nog ${members - finished} te gaan volgens de dagstand.`));
   return section;
 }
 

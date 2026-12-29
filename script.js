@@ -2,6 +2,7 @@ const screens = {
   splash: document.querySelector("#screen-splash"),
   onboard: document.querySelector("#screen-onboard"),
   home: document.querySelector("#screen-home"),
+  builder: document.querySelector("#screen-builder"),
   group: document.querySelector("#screen-group"),
   camera: document.querySelector("#screen-camera"),
   rank: document.querySelector("#screen-rank"),
@@ -567,11 +568,11 @@ function encodeInvitePayload(payload) {
   }
 }
 
-function decodeInvitePayload(raw) {
+function decodeInvitePayload(raw, limit = 2048) {
   try {
     const value = String(raw || "").trim();
     if (!value) return null;
-    if (value.length > 512) return null;
+    if (value.length > limit) return null;
     const padded = value.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(value.length / 4) * 4, "=");
     const binary = atob(padded);
     const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
@@ -1137,7 +1138,8 @@ const exerciseLibrary = [
   },
 ];
 
-const repChoices = [10, 12, 15, 20];
+const repChoices = [5, 8, 10, 12, 15, 20, 25, 30];
+const maxWorkoutSteps = 12;
 const routineTemplates = [
   { id: "full", icon: "💪", name: "Full body", gear: "Met dumbbells", order: ["squat", "hinge", "pushup", "lunge"] },
   { id: "home", icon: "🏠", name: "Thuis", gear: "Zonder gewichten", order: ["air", "pushup", "morning", "lunge"] },
@@ -1160,25 +1162,29 @@ function templateRoutine(template, reps = 10) {
   return { preset: template.id, steps: template.order.map(id => ({ id, reps })) };
 }
 
+function validSteps(steps) {
+  return Array.isArray(steps) && steps.length >= 1 && steps.length <= maxWorkoutSteps &&
+    steps.every(step => exerciseById.has(step?.id) && repChoices.includes(step.reps));
+}
+
 function normalizeRoutine(raw) {
   const steps = raw?.steps;
-  if (!Array.isArray(steps) || steps.length !== 4 ||
-      !steps.every(step => exerciseById.has(step?.id) && repChoices.includes(step.reps))) {
-    return templateRoutine(routineTemplates[0]);
-  }
-  const template = routineTemplates.find(item => item.id === raw.preset &&
+  if (!validSteps(steps)) return templateRoutine(routineTemplates[0]);
+  const template = routineTemplates.find(item => item.id === raw.preset && steps.length === item.order.length &&
     steps.every((step, index) => step.id === item.order[index] && step.reps === steps[0].reps));
-  return { preset: template?.id || "custom", steps: steps.map(({ id, reps }) => ({ id, reps })) };
+  const routine = { preset: template?.id || "custom", steps: steps.map(({ id, reps }) => ({ id, reps })) };
+  if (!template && typeof raw.name === "string" && raw.name.trim()) routine.name = raw.name.trim().slice(0, 40);
+  return routine;
 }
 
 function routineName(routine) {
-  return routineTemplates.find(item => item.id === routine.preset)?.name || "Eigen routine";
+  return routine.name || routineTemplates.find(item => item.id === routine.preset)?.name || "Eigen routine";
 }
 
 function routineLabel(routine) {
   const first = routine.steps[0].reps;
   const amount = routine.steps.every(step => step.reps === first)
-    ? "4 × " + first
+    ? routine.steps.length + " × " + first
     : routine.steps.reduce((sum, step) => sum + step.reps, 0) + " reps";
   return routineName(routine) + " · " + amount;
 }
@@ -1201,6 +1207,8 @@ function showRoutinePicker(form, source, editing) {
   const panel = document.getElementById(form + "-routine");
   const readOnly = editing && state.group.joined;
   const locked = editing && checksFor(state.group) > 0;
+  document.getElementById("build-" + form).hidden = Boolean(readOnly);
+  if (form === "onboard") document.querySelector("#coach-setup").hidden = Boolean(readOnly);
   panel.open = false;
   panel.routine = normalizeRoutine(source);
   let presetPlan = panel.routine.preset === "custom" ? templateRoutine(routineTemplates[0]) : panel.routine;
@@ -1230,13 +1238,8 @@ function showRoutinePicker(form, source, editing) {
           ${repChoices.map(amount => `<label><input type="radio" name="${form}-amount" value="${amount}">${amount}</label>`).join("")}
         </fieldset>
         <div class="routine-custom">
-          <p>Kies per stap een oefening en het aantal herhalingen.</p>
-          ${panel.routine.steps.map((step, index) => `
-            <div class="routine-step">
-              <b>${index + 1}</b>
-              <select aria-label="Oefening ${index + 1}" data-index="${index}" data-field="id">${exerciseOptions}</select>
-              <select aria-label="Herhalingen oefening ${index + 1}" data-index="${index}" data-field="reps">${repOptions}</select>
-            </div>`).join("")}
+          <button type="button" class="build-button">＋ Toevoegen en volgorde wijzigen</button>
+          <div class="routine-fields"></div>
         </div>`}
       <ol class="routine-order"></ol>
       <div role="status" class="routine-total"></div>
@@ -1248,6 +1251,9 @@ function showRoutinePicker(form, source, editing) {
     const routine = panel.routine;
     const custom = routine.preset === "custom" && !readOnly;
     const steps = trainingSteps(routine);
+    if (form === "onboard" && !state.onboardingComplete) {
+      setText("#skip-onboarding small", custom ? "Met je gekozen workout" : "Zonder account of gewichten");
+    }
     panel.querySelector("summary b").textContent = routineLabel(routine);
     const gear = routineGear(routine);
     panel.querySelector("summary small").textContent = readOnly || panel.open ? gear : gear + " · Wijzig workout";
@@ -1258,9 +1264,20 @@ function showRoutinePicker(form, source, editing) {
       panel.querySelector(".routine-custom").hidden = !custom;
       panel.querySelector(".routine-amounts").hidden = custom;
       panel.querySelector(`input[value="${routine.steps[0].reps}"]`).checked = true;
-      panel.querySelectorAll("select").forEach(select => {
-        select.value = routine.steps[select.dataset.index][select.dataset.field];
-      });
+      if (custom) {
+        const fields = panel.querySelector(".routine-fields");
+        if (fields.childElementCount !== routine.steps.length) {
+          fields.innerHTML = routine.steps.map((step, index) => `
+            <div class="routine-step">
+              <b>${index + 1}</b>
+              <select aria-label="Oefening ${index + 1}" data-index="${index}" data-field="id">${exerciseOptions}</select>
+              <select aria-label="Herhalingen oefening ${index + 1}" data-index="${index}" data-field="reps">${repOptions}</select>
+            </div>`).join("");
+        }
+        fields.querySelectorAll("select").forEach(select => {
+          select.value = routine.steps[select.dataset.index][select.dataset.field];
+        });
+      }
     }
     const order = panel.querySelector(".routine-order");
     order.hidden = custom;
@@ -1268,6 +1285,9 @@ function showRoutinePicker(form, source, editing) {
     const total = steps.reduce((sum, item) => sum + item.reps, 0);
     panel.querySelector(".routine-total").textContent = total + " herhalingen · " + (gear === "Met dumbbells" ? "Dumbbells" : "Eigen gewicht");
   }
+  panel.querySelector(".build-button")?.addEventListener("click", event => {
+    workoutBuilder.open(form, panel.routine, event.currentTarget);
+  });
   panel.ontoggle = () => {
     refresh();
     if (panel.open && !panel.closest(".routine-only")) panel.scrollIntoView({ block: "nearest" });
@@ -1662,8 +1682,9 @@ function syncNav(activeName) {
   });
 }
 
-function showScreen(name) {
+function showScreen(name, preserveForm = false) {
   if (coachSession) closeSheet();
+  if (name !== "camera") soloSession = null;
   const screen = screens[name] || screens.home;
   const screenList = Object.values(screens).filter((item) => item && item.classList);
   screenList.forEach((item) => item.classList.remove("active"));
@@ -1684,14 +1705,14 @@ function showScreen(name) {
   }
 
   toggleAddTeam(false);
-  if (name !== "create" && name !== "onboard") applyTheme(state.group.theme);
+  if (name !== "create" && name !== "onboard" && name !== "builder") applyTheme(state.group.theme);
   syncNav(name);
   setLiveStatus(`${name} geopend`);
 
   if (name === "home" || name === "profile") updateHome();
   if (name === "camera") {
     loadWorkout();
-    if (state.todayChecks === exercises.length) {
+    if (!soloSession && state.todayChecks === exercises.length) {
       state.successKind = "workout";
       showScreen("success");
       return;
@@ -1714,7 +1735,7 @@ function showScreen(name) {
     bootstrapBillingScreen();
     syncLedgerFromBackend({ silent: true });
   }
-  if (name === "create") syncCreateScreenUI();
+  if (name === "create" && !preserveForm) syncCreateScreenUI();
   if (name === "rank") {
     rankPeriod = "day";
     loadWorkout();
@@ -1736,7 +1757,7 @@ function showScreen(name) {
   if (screen instanceof HTMLElement) screen.focus();
 
   const frame = document.querySelector(".device-frame");
-  if (frame) frame.classList.toggle("onboarding", name === "onboard" || name === "splash");
+  if (frame) frame.classList.toggle("onboarding", ["onboard", "splash", "builder"].includes(name));
   if (frame) frame.classList.toggle("camera-full", name === "camera");
   if (name === "camera") {
     state.cameraUiHidden = false;
@@ -1903,6 +1924,7 @@ function remainingChecks() {
 }
 
 function currentExercise() {
+  if (soloSession && activeCameraScreen()) return soloSession.steps[soloSession.index];
   return exercises[state.activeExerciseIndex] || exercises[exercises.length - 1];
 }
 
@@ -1934,6 +1956,7 @@ function localDay(offset = 0) {
 
 let workoutKey = "";
 let workout = {};
+let soloSession = null;
 
 function loadWorkout() {
   const key = JSON.stringify([state.user.id, state.group.id]);
@@ -1952,20 +1975,25 @@ function loadWorkout() {
   const previous = loadModel()?.workouts?.[key];
   workout = { day, lastCompleted: previous?.lastCompleted, sets: [] };
   if (previous?.day === day) {
-    if (Array.isArray(previous.sets)) workout.sets = previous.sets.slice(0, 4);
+    if (Array.isArray(previous.sets)) workout.sets = previous.sets.slice(0, maxWorkoutSteps);
     workout.startedAt = previous.startedAt;
     workout.finishedAt = previous.finishedAt;
   }
   state.streak = [day, localDay(-1)].includes(workout.lastCompleted) ? previous.streak : 0;
   state.verifiedCount = previous?.verifiedCount || 0;
   state.todayChecks = previous?.day === day ? previous.checks : 0;
+  if (!state.todayChecks && previous?.day === day) workout.routine = normalizeRoutine(previous.routine);
   setTrainingRoutine(state.todayChecks ? previous.routine : state.group.routine);
   state.activeExerciseIndex = Math.min(state.todayChecks, exercises.length - 1);
   vision.counter = new RepCounter();
 }
 
 function setTrainingRoutine(source) {
-  workout.routine = normalizeRoutine(source);
+  const next = normalizeRoutine(source);
+  if (!state.todayChecks && workout.routine && JSON.stringify(next.steps) !== JSON.stringify(workout.routine.steps)) {
+    workout.startedAt = null;
+  }
+  workout.routine = next;
   workout.source = source;
   exercises = trainingSteps(workout.routine);
 }
@@ -2026,7 +2054,7 @@ function updateHome() {
   setText("#profile-misses", String(leaderboardStatsForMember({ userId: state.user.id }).misses));
   setText("#profile-inleg-value", state.group.feeLabel);
   setText("#profile-workouts", String(state.verifiedCount));
-  setText("#group-user-status", `${state.todayChecks}/4 klaar`);
+  setText("#group-user-status", `${state.todayChecks}/${exercises.length} klaar`);
   setText("#progress-pill", left ? `Nog ${left} te gaan` : "Alles klaar");
   setText("#today-label", left ? `Vandaag · vóór ${state.group.deadline}` : "Vandaag · voltooid");
   setText("#home-title", left ? current.title : "Training klaar!");
@@ -2034,10 +2062,13 @@ function updateHome() {
     current.movement === "pushup" ? "Zet je telefoon laag, voor of naast je. Houd je handen in beeld." :
       "Zet je telefoon naast je en kom helemaal in beeld.";
   setText("#trace-title", routineName(workout.routine));
-  setText("#mission-copy", left ? `${current.reps} herhalingen. ${setup}` : "Alle vier de oefeningen zijn afgerond.");
+  setText("#mission-copy", left ? `${current.reps} herhalingen. ${setup}` : "Alle oefeningen zijn afgerond.");
+  document.querySelector("#edit-workout").hidden = Boolean(state.group.joined);
+  setText("#edit-workout", state.todayChecks ? "Workout voor morgen aanpassen" : "Workout aanpassen");
   document.querySelector("#home-example").hidden = !left;
   setText("#main-cta-label", left ? `Start oefening ${state.activeExerciseIndex + 1}` : "Bekijk resultaat");
   const progress = document.querySelector("#home-progress");
+  progress.setAttribute("aria-valuemax", exercises.length);
   progress.setAttribute("aria-valuenow", state.todayChecks);
   progress.style.setProperty("--progress", `${100 * state.todayChecks / exercises.length}%`);
   updateExerciseRows();
@@ -2061,7 +2092,7 @@ function syncGroupUI() {
   setText("#group-subtitle", `Elke dag vóór ${state.group.deadline}`);
   setText("#home-deadline", state.group.deadline);
   setText("#home-fee", state.group.feeLabel);
-  setText("#penalty-home-copy", `Je afspraak is ${state.group.feeLabel} bij minder dan vier oefeningen voor ${state.group.deadline}. Zonder betaalinstellingen wordt niets afgeschreven.`);
+  setText("#penalty-home-copy", `Je afspraak is ${state.group.feeLabel} als je de workout niet afrondt voor ${state.group.deadline}. Zonder betaalinstellingen wordt niets afgeschreven.`);
   setText(
     "#group-rules-copy",
     document.querySelector("#penalty-home-copy").textContent,
@@ -2156,17 +2187,25 @@ function checksFor(group, records = loadModel()?.workouts || {}, day = localDay(
   return record?.day === day && Number.isInteger(record.checks) ? record.checks : 0;
 }
 
+function goalFor(group, records, day = localDay()) {
+  const record = records[JSON.stringify([state.user.id, group.id])];
+  if (group.id === state.group.id && workout.day === day) return exercises.length;
+  return normalizeRoutine(record?.day === day && record.checks ? record.routine : group.routine).steps.length;
+}
+
 function renderGroupSelector() {
   const container = document.querySelector("#group-selector-list");
   const groups = sortedGroups();
   const records = loadModel()?.workouts || {};
   const day = localDay();
-  const goal = exercises.length;
+  let total = 0;
   let completed = 0;
   let finished = 0;
   const rows = groups.map(group => {
     const active = group.id === state.group.id;
     const checks = checksFor(group, records, day);
+    const goal = goalFor(group, records, day);
+    total += goal;
     completed += checks;
     if (checks === goal) finished++;
     const theme = teamThemes[group.theme] || teamThemes[0];
@@ -2196,16 +2235,16 @@ function renderGroupSelector() {
     return button;
   });
   container.replaceChildren(...rows);
-  const open = groups.length * goal - completed;
+  const open = total - completed;
   document.querySelector("#switch-team").hidden = groups.length < 2;
   const firstName = String(state.user.name || "").trim().split(/\s+/)[0];
   setText("#overview-title", firstName && firstName !== "Jij" ? "Hey " + firstName + "!" : "Vandaag");
   setText("#dashboard-date", new Intl.DateTimeFormat("nl-NL", { weekday: "long", day: "numeric", month: "long" }).format(new Date()));
   setText("#open-total", open ? open + (open === 1 ? " oefening open" : " oefeningen open") : "Alles klaar!");
-  setText("#daily-count", completed + "/" + groups.length * goal + " gedaan");
+  setText("#daily-count", completed + "/" + total + " gedaan");
   setText("#group-selector-title", "Mijn groepen (" + groups.length + ")");
   setText("#team-completion", finished + " van " + groups.length + (groups.length === 1 ? " groep klaar" : " groepen klaar"));
-  document.querySelector("#all-progress").style.setProperty("--total", (groups.length ? completed / (goal * groups.length) * 100 : 0) + "%");
+  document.querySelector("#all-progress").style.setProperty("--total", (total ? completed / total * 100 : 0) + "%");
 }
 
 function toggleAddTeam(open) {
@@ -2392,8 +2431,10 @@ function renderFinishes(selector, roster) {
 
 function dailyCheckins() {
   if (state.apiBase) return remoteScores?.scope === scoreScope() ? remoteScores.rows : [];
-  const rows = new Map((readScoreBook().groups[localScoreKey()] || []).map(item => [item.userId, item]));
+  const rows = new Map((readScoreBook().groups[localScoreKey()] || [])
+    .filter(item => (item.checksTotal ?? 4) === exercises.length).map(item => [item.userId, item]));
   for (const item of window.pressurePulse?.scores() || []) {
+    if ((item.checksTotal ?? 4) !== exercises.length) continue;
     if ((rows.get(item.userId)?.checksCompleted ?? -1) <= item.checksCompleted) rows.set(item.userId, item);
   }
   return [...rows.values()];
@@ -2423,6 +2464,7 @@ function shareScore() {
   const url = new URL(location.pathname, location.origin);
   url.hash = "rank?score=" + encodeInvitePayload({
     v: 1, group: state.group.id, day: localDay(), id, name, checks: state.todayChecks, ...myFinish(),
+    ...(exercises.length === 4 ? {} : { total: exercises.length }),
   });
   const link = url.toString();
   if (url.hash.length > "#rank?score=".length + 512) {
@@ -2430,7 +2472,7 @@ function shareScore() {
   }
   showSheet({
     label: "Dagstand delen",
-    title: `${name} · ${state.todayChecks}/4`,
+    title: `${name} · ${state.todayChecks}/${exercises.length}`,
     message: "Iedereen met de link kan je naam, groeps-ID en dagscore lezen, inclusief eventuele finishtijd en duur. Deel hem privé. Geen camerabeelden.",
     primary: "Kopieer scorelink",
     secondary: "Annuleren",
@@ -2457,10 +2499,10 @@ function scoreNotice(message) {
 }
 
 function previewScore(encoded) {
-  const score = decodeInvitePayload(encoded);
+  const score = decodeInvitePayload(encoded, 512);
   if (!score || typeof score.group !== "string" || typeof score.name !== "string" || !score.name.trim() || Array.from(score.name).length > 40 ||
       typeof score.id !== "string" || !/^score_[a-z0-9_-]{10,64}$/i.test(score.id) ||
-      !Number.isInteger(score.checks) || score.checks < 1 || score.checks > exercises.length) {
+      !Number.isInteger(score.checks) || score.checks < 1 || score.checks > maxWorkoutSteps) {
     return scoreNotice("Gebruik een volledige scorelink uit Pressure.");
   }
   if (score.day !== localDay()) return scoreNotice("Deze score is niet van vandaag. Vraag een nieuwe link.");
@@ -2483,23 +2525,27 @@ function previewScore(encoded) {
     return scoreNotice("Open eerst de juiste groep via de groepslink. Open daarna de scorelink opnieuw.");
   }
   if (state.apiBase) return scoreNotice("Deze groep gebruikt de scores van de gekoppelde server.");
+  if ((score.total ?? 4) !== exercises.length || score.checks > exercises.length) {
+    return scoreNotice("De score past niet bij het dagdoel. Controleer de laatste groepslink.");
+  }
   const scope = scoreScope();
   const key = localScoreKey();
   if (readScoreBook().ids?.[key] === score.id) return scoreNotice("Je eigen stand staat al op de ranglijst.");
   showSheet({
     label: "Gedeelde score",
-    title: `${score.name} · ${score.checks}/4`,
+    title: `${score.name} · ${score.checks}/${exercises.length}`,
     message: `Toevoegen aan de dagstand van ${state.group.name}? Deze score is door een vriend gedeeld en niet gecontroleerd.`,
     primary: "Score toevoegen",
     secondary: "Annuleren",
     onPrimary: () => {
-      if (scope !== scoreScope()) return scoreNotice("De dag of de actieve groep is veranderd.");
+      if (scope !== scoreScope() || (score.total ?? 4) !== exercises.length) return scoreNotice("De dag of de actieve groep is veranderd.");
       const book = readScoreBook();
       const scores = book.groups[key] ||= [];
       const previous = scores.find(item => item.userId === score.id);
-      if (previous?.checksCompleted >= score.checks) return scoreNotice("Je hebt al dezelfde of een hogere score.");
+      if ((previous?.checksTotal ?? 4) === exercises.length && previous?.checksCompleted >= score.checks) return scoreNotice("Je hebt al dezelfde of een hogere score.");
       if (previous) scores.splice(scores.indexOf(previous), 1);
-      scores.push({ userId: score.id, displayName: score.name.trim(), checksCompleted: score.checks, shared: true, ...finishDetails(score, score.checks) });
+      scores.push({ userId: score.id, displayName: score.name.trim(), checksCompleted: score.checks,
+        checksTotal: exercises.length, shared: true, ...finishDetails(score, score.checks) });
       saveModel({ scoreBook: book });
       if (!dailyCheckins().some(item => item.userId === score.id && item.checksCompleted === score.checks)) {
         return scoreNotice("Opslaan is niet gelukt. Controleer de opslagruimte van je browser.");
@@ -2543,7 +2589,7 @@ function memberStatusLabel(member) {
 }
 
 function memberSubtitle(member) {
-  return `${member.checksCompleted}/4 klaar${member.shared ? " · via link" : ""}`;
+  return `${member.checksCompleted}/${exercises.length} klaar${member.shared ? " · via link" : ""}`;
 }
 
 function buildRoster(checkins = []) {
@@ -2573,6 +2619,7 @@ function buildRoster(checkins = []) {
     const userId = String(raw?.user_id || raw?.userId || "").trim();
     if (!userId) return;
     const checksCompleted = Number(raw?.checks_completed ?? raw?.checksCompleted ?? 0);
+    if ((raw.checks_total ?? raw.checksTotal ?? 4) !== exercises.length) return;
     if (!Number.isInteger(checksCompleted) || checksCompleted < 0 || checksCompleted > exercises.length) return;
     const displayName = String(raw?.display_name || raw?.displayName || byId.get(userId)?.displayName || "Lid");
     const initial = String(raw?.initial || byId.get(userId)?.initial || initialFromName(displayName));
@@ -2918,7 +2965,7 @@ function syncSuccessScreen() {
     kind !== "workout" || Boolean(state.apiBase) || state.todayChecks !== exercises.length);
   const nextButton = document.querySelector("#success-next-team");
   const records = loadModel()?.workouts || {};
-  const next = sortedGroups().find(group => group.id !== state.group.id && checksFor(group, records) < exercises.length);
+  const next = sortedGroups().find(group => group.id !== state.group.id && checksFor(group, records) < goalFor(group, records));
   nextButton.classList.toggle("hidden", kind !== "workout" || !next);
   nextButton.textContent = next ? "Verder met " + groupLabel(next) : "";
   nextButton.onclick = () => {
@@ -2940,7 +2987,8 @@ function syncSuccessScreen() {
   }
 
   if (label) label.textContent = "Workout telt";
-  if (title) title.textContent = "4/4 oefeningen klaar";
+  if (title) title.textContent = `${exercises.length}/${exercises.length} klaar`;
+  setText("#success-share", `Deel mijn stand · ${state.todayChecks}/${exercises.length}`);
   if (copy) copy.textContent = next ? "Deze groep is klaar. Je kunt verder met je volgende groep." : "Alle groepen zijn klaar voor vandaag. Tot morgen!";
   const finish = myFinish();
   if (copy && finish.finishedAt) copy.textContent = "Klaar om " + finishClock(finish.finishedAt) + " · " + elapsedLabel(finish.durationMs) + " inclusief pauzes.";
@@ -3250,9 +3298,12 @@ async function deleteGroupFromBackend(groupId, { silent = true } = {}) {
 
 function updateCamera() {
   const current = currentExercise();
-  setText("#camera-exercise-name", `${state.activeExerciseIndex + 1}/4 · ${current.title}`);
+  const position = (soloSession?.index ?? state.activeExerciseIndex) + 1;
+  const total = soloSession?.steps.length ?? exercises.length;
+  setText(".camera-caption .team-label", soloSession ? "Los trainen · " + soloSession.name : groupLabel(state.group));
+  setText("#camera-exercise-name", `${position}/${total} · ${current.title}`);
   setText("#camera-title", current.title);
-  setText("#camera-step-label", `Oefening ${state.activeExerciseIndex + 1} van 4`);
+  setText("#camera-step-label", `Oefening ${position} van ${total}`);
   setText("#camera-instruction", current.instruction);
   setText("#camera-equipment", formatExerciseValue(current.equipment));
   setText("#camera-target", formatExerciseValue(current.target));
@@ -3300,11 +3351,11 @@ function handleExerciseClick(index) {
 let releaseExample;
 
 function showExample(index = state.activeExerciseIndex) {
-  const exercise = exercises[index];
+  const exercise = soloSession ? currentExercise() : exercises[index];
   const canStart = index === state.todayChecks && !activeCameraScreen();
   vision.counter.interrupt();
   showSheet({
-    label: index < state.todayChecks ? "Vandaag afgerond" : "Voorbeeld · 3,2 s per herhaling",
+    label: !soloSession && index < state.todayChecks ? "Vandaag afgerond" : "Voorbeeld · 3,2 s per herhaling",
     title: exercise.title,
     message: exercise.instruction,
     primary: canStart ? "Start oefening" : "Terug naar training",
@@ -3775,7 +3826,7 @@ async function detectFrame() {
       vision.lastPoseLandmarks = result.landmarks?.[0] || [];
       const previousPhase = vision.counter.expected;
       vision.counter.observe(currentExercise().movement, vision.lastPoseLandmarks, video.videoWidth / video.videoHeight, now);
-      if (previousPhase === "bottom" && vision.counter.expected === "return") {
+      if (!soloSession && previousPhase === "bottom" && vision.counter.expected === "return") {
         if (!workout.startedAt && !state.todayChecks && workout.day === localDay()) {
           workout.startedAt = Date.now() - Math.round(now - (vision.counter.departure ?? now));
           saveWorkout();
@@ -3946,12 +3997,13 @@ async function startVision() {
 }
 
 async function acceptCurrentExercise() {
-  if (workout.day !== localDay()) {
+  if (!soloSession && workout.day !== localDay()) {
     showScreen("home");
     setLiveStatus("Een nieuwe trainingsdag is begonnen.");
     return;
   }
   if (!canTrack() || vision.counter.count < currentExercise().reps) return;
+  if (soloSession) return workoutBuilder.finishSet();
   const current = currentExercise();
   const { count, totalMs, rejected } = vision.counter;
   workout.sets[state.activeExerciseIndex] = { count, totalMs: Math.round(totalMs), rejected };
@@ -3986,7 +4038,7 @@ async function acceptCurrentExercise() {
   window.pressurePulse?.completed();
   stopVision();
   setText("#success-streak", String(state.streak));
-  addFeedItem("Je hebt 4/4 gehaald", "Training afgerond", "good");
+  addFeedItem(`Je hebt ${exercises.length}/${exercises.length} gehaald`, "Training afgerond", "good");
   updateHome();
   updateCamera();
   renderMemberList();
@@ -4386,7 +4438,7 @@ function renderLeaderboard() {
   document.querySelector("#score-actions").hidden = !daily || !local;
   const share = document.querySelector("#share-score");
   share.disabled = !state.todayChecks;
-  share.textContent = state.todayChecks ? `Deel mijn stand · ${state.todayChecks}/4` : "Delen na je eerste oefening";
+  share.textContent = state.todayChecks ? `Deel mijn stand · ${state.todayChecks}/${exercises.length}` : "Delen na je eerste oefening";
   const complete = stats.filter(item => item.score === exercises.length).length;
   const summary = team ? `${complete} van ${stats.length} klaar` : "Alleen jij staat op de lijst";
   const sync = remoteScores?.scope === scoreScope() ? remoteScores : null;
@@ -4406,15 +4458,15 @@ function renderLeaderboard() {
     const self = item.userId === state.user.id;
     row.classList.toggle("current-user", self);
     row.dataset.place = item.place;
-    const label = daily ? `${item.score}/4` : (item.score >= 0 ? "+" : "") + item.score;
-    const subtitle = daily ? (item.shared ? "Gedeeld via link" : item.score === 4 ? "Klaar" : item.score ? "Bezig" : "Nog geen score")
+    const label = daily ? `${item.score}/${exercises.length}` : (item.score >= 0 ? "+" : "") + item.score;
+    const subtitle = daily ? (item.shared ? "Gedeeld via link" : item.score === exercises.length ? "Klaar" : item.score ? "Bezig" : "Nog geen score")
       : `${item.workouts} ${item.workouts === 1 ? "training" : "trainingen"} · ${item.misses} gemist`;
     row.innerHTML = `
       <span class="rank-pill">${item.place}</span>
       <div>
         <strong>${escapeHtml(item.displayName)}${self && item.displayName !== "Jij" ? " (jij)" : ""}</strong>
         <span>${subtitle}</span>
-        ${daily ? `<progress max="4" value="${item.score}" aria-label="Afgeronde oefeningen"></progress>` : ""}
+        ${daily ? `<progress max="${exercises.length}" value="${item.score}" aria-label="Afgeronde oefeningen"></progress>` : ""}
       </div>
       <em>${label}</em>`;
     return row;
@@ -4624,7 +4676,7 @@ async function settleTodaysMisses() {
       showSheet({
         label: "Ledger",
         title: "Geen misses vandaag",
-        message: "Iedereen staat op 4/4. Niets te verwerken.",
+        message: "Iedereen is klaar. Niets te verwerken.",
       });
       return;
     }
@@ -5247,7 +5299,7 @@ function updateInvitePreview() {
   const destination = document.querySelector("#destination-input")?.value || state.group.destinationLabel || "Platform fee, geen cash-out";
 
   setText("#invite-preview-title", name);
-  setText("#invite-preview-copy", `Daily 4/4 live checks. Deadline ${deadline}. Fee ${fee} als ${destination.toLowerCase()}.`);
+  setText("#invite-preview-copy", `${routineLabel(selectedRoutine("create"))}. Deadline ${deadline}. Fee ${fee} als ${destination.toLowerCase()}.`);
   syncInviteLinkUI();
 }
 
@@ -5347,7 +5399,7 @@ document.querySelector("#camera-ui-toggle")?.addEventListener("click", () => {
 document.querySelector("#simulate-verify").addEventListener("click", acceptCurrentExercise);
 document.querySelector("#switch-exercise").addEventListener("click", scanAgain);
 
-document.querySelector("#back-home").addEventListener("click", () => showScreen("home"));
+document.querySelector("#back-home").addEventListener("click", () => soloSession ? workoutBuilder.library() : showScreen("home"));
 document.querySelector("#group-back").addEventListener("click", () => showScreen("home"));
 document.querySelector("#close-rank").addEventListener("click", () => showScreen("home"));
 document.querySelector("#profile-back").addEventListener("click", () => showScreen("home"));
@@ -5388,7 +5440,7 @@ document.querySelector("#invite-button").addEventListener("click", copyCurrentIn
 document.querySelector("#invite-team").addEventListener("click", copyCurrentInviteLink);
 
 document.querySelector("#send-reminder").addEventListener("click", async () => {
-  const message = `Train je vandaag mee met ${state.group.name}? Rond je vier oefeningen af voor ${state.group.deadline}.`;
+  const message = `Train je vandaag mee met ${state.group.name}? Rond je workout af voor ${state.group.deadline}.`;
   const copied = await copyToClipboard(message);
   showSheet({
     label: "Herinnering",
@@ -5544,6 +5596,7 @@ document.querySelector("#create-help").addEventListener("click", () => {
 });
 document.querySelector("#create-group-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  window.clearTimeout(createDraftTimer);
   const name = document.querySelector("#group-name-input").value.trim() || "Nieuwe groep";
   const deadline = document.querySelector("#deadline-input")?.value || "22:00";
   const feeLabel = document.querySelector("#fee-input")?.value || "EUR 10";
@@ -5972,7 +6025,7 @@ async function previewJoinGroup() {
       showSheet({
         label: "Uitnodiging",
         title: invitePayload.name || "Jouw groep",
-        message: `${routineLabel(normalizeRoutine(invitePayload.routine))} · Vier oefeningen vóór ${invitePayload.deadline || "22:00"} · Afspraak: ${invitePayload.feeLabel || "EUR 10"}.`,
+        message: `${routineLabel(normalizeRoutine(invitePayload.routine))} · Vóór ${invitePayload.deadline || "22:00"} · Afspraak: ${invitePayload.feeLabel || "EUR 10"}.`,
         primary: "Gebruik deze groep",
         onPrimary: () => {
           setOnboardingGroupMode("join", { focus: false });
@@ -6101,7 +6154,13 @@ document.querySelector("#skip-onboarding")?.addEventListener("click", () => {
     return;
   }
 
+  const custom = state.onboardingGroupMode === "create" ? selectedRoutine("onboard") : null;
   resetToLocalSetup(true);
+  if (custom?.preset === "custom") {
+    state.group.routine = custom;
+    upsertGroup(state.group);
+    syncGroupUI();
+  }
   clearOnboardingDraft();
   state.onboardingComplete = true;
   persistCoreState();
@@ -6386,6 +6445,7 @@ window.addEventListener("hashchange", () => {
     enterOnboarding({ mode: state.onboardingComplete ? "edit" : "setup" });
     return;
   }
+  if (screen === "builder") return workoutBuilder.library();
   if (screens[screen]) {
     handleCheckoutReturnFromHash();
     showScreen(screen);
@@ -6407,6 +6467,7 @@ async function bootstrapBackendSync() {
   await syncLedgerFromBackend({ silent: true });
 }
 
+const workoutBuilder = setupWorkoutBuilder();
 hydrateFromStorage();
 const invite = consumeJoinInviteFromUrl();
 if (invite) state.pendingInvite = invite;
@@ -6435,6 +6496,7 @@ function bootApp() {
     enterOnboarding({ mode: "edit", returnTo: "profile" });
     return;
   }
+  if (initialScreen === "builder") return workoutBuilder.library();
   if (screens[initialScreen]) {
     handleCheckoutReturnFromHash();
     showScreen(initialScreen);
