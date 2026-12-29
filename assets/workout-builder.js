@@ -4,6 +4,12 @@ function setupWorkoutBuilder() {
   const list = ui("builder-steps");
   const name = ui("workout-name");
   const catalog = ui("exercise-catalog");
+  const search = ui("exercise-search");
+  const categoryFilter = ui("exercise-category");
+  const equipmentFilter = ui("exercise-equipment");
+  const reset = ui("exercise-reset");
+  const jump = ui("builder-jump");
+  const choices = [];
   const save = ui("builder-save");
   const back = ui("builder-back");
   const shelf = ui("builder-library");
@@ -102,6 +108,7 @@ function setupWorkoutBuilder() {
     ui("builder-note").textContent = embedded ? "Bevestig de routine daarna in je formulier." : apply
       ? "Voor " + groupLabel(state.group) + (checksFor(state.group) ? " · je training van vandaag blijft staan." : " · vervangt de huidige routine.")
       : "Alleen in Mijn workouts. Je groepsroutine verandert niet.";
+    resetFilters();
     renderSteps();
   }
 
@@ -124,10 +131,47 @@ function setupWorkoutBuilder() {
       primary: "Verder bewerken", secondary: "Weggooien", onSecondary: leave });
   };
   name.oninput = () => { draft.dirty = true; };
-  name.onkeydown = event => {
-    if (event.key === "Enter") {
+  function searchKey(value) {
+    return value.normalize("NFD").toLowerCase().replace(/[^a-z0-9]/g, "");
+  }
+
+  function filterCatalog() {
+    const terms = search.value.split(/\s+/).map(searchKey).filter(Boolean);
+    let matches = 0;
+    for (const { control, category, equipment, keywords } of choices) {
+      control.parentElement.hidden = (categoryFilter.value && categoryFilter.value !== category) ||
+        (equipmentFilter.value && equipmentFilter.value !== equipment) ||
+        !terms.every(term => keywords.includes(term));
+      if (!control.parentElement.hidden) matches++;
+    }
+    catalog.hidden = !matches;
+    catalog.scrollTop = 0;
+    ui("exercise-empty").hidden = matches > 0;
+    ui("exercise-hint").hidden = !matches;
+    ui("exercise-count").textContent = matches === 1 ? "1 oefening" : matches + " oefeningen";
+    reset.hidden = !search.value && !categoryFilter.value && !equipmentFilter.value;
+  }
+
+  function resetFilters() {
+    search.value = categoryFilter.value = equipmentFilter.value = "";
+    filterCatalog();
+  }
+
+  search.oninput = categoryFilter.onchange = equipmentFilter.onchange = filterCatalog;
+  reset.onclick = () => {
+    resetFilters();
+    search.focus();
+  };
+  jump.onclick = () => {
+    const heading = ui("builder-order");
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: "start" });
+  };
+  name.onkeydown = search.onkeydown = event => {
+    if (event.key === "Enter" && !event.isComposing) {
       event.preventDefault();
-      catalog.querySelector("button:not(:disabled)")?.focus();
+      const first = catalog.querySelector(".exercise-tile:not([hidden]) [data-add]:enabled");
+      (first || (catalog.hidden ? reset : jump)).focus();
     }
   };
 
@@ -225,14 +269,22 @@ function setupWorkoutBuilder() {
     const full = count === maxWorkoutSteps;
     const total = updateTotal();
     ui("builder-empty").hidden = count > 0;
+    ui("builder-chosen").textContent = count;
+    ui("exercise-hint").textContent = full ? "Maximaal " + maxWorkoutSteps + " stappen. Verwijder eerst een stap."
+      : "Tik nogmaals op een oefening voor een extra set.";
+    jump.hidden = !count;
     save.disabled = ui("builder-save-only").disabled = !count;
-    for (const control of catalog.children) {
+    const amounts = new Map();
+    for (const step of steps) amounts.set(step.id, (amounts.get(step.id) || 0) + 1);
+    for (const { control, detail } of choices) {
       control.disabled = full;
-      const amount = steps.filter(step => step.id === control.dataset.add).length;
+      const amount = amounts.get(control.dataset.add);
+      control.classList.toggle("chosen", Boolean(amount));
+      control.setAttribute("aria-description", detail + (amount ? ". " + amount + " keer gekozen." : ""));
       control.querySelector("b").textContent = amount ? amount + "×" : "+";
     }
     list.replaceChildren(...steps.map(({ id, reps }, index) => {
-      const title = exerciseById.get(id).title;
+      const title = escapeHtml(exerciseById.get(id).title);
       const label = title + ", stap " + (index + 1);
       const row = document.createElement("li");
       row.innerHTML = `
@@ -254,13 +306,14 @@ function setupWorkoutBuilder() {
     }));
     if (message) {
       draft.dirty = true;
-      setLiveStatus(message + " " + total + " reps." + (full ? " Maximaal 12 oefeningen." : ""));
+      setLiveStatus(message + " " + total + " reps." + (full ? " Maximaal " + maxWorkoutSteps + " stappen." : ""));
     }
     if (focusIndex === undefined) return;
     const row = list.children[Math.min(focusIndex, count - 1)];
     const control = action && row?.querySelector("[data-action=" + action + "]");
-    (control && !control.disabled ? control : row?.querySelector("select") || catalog.firstElementChild).focus({ preventScroll: true });
-    row?.scrollIntoView({ block: "nearest" });
+    if (!row) return search.focus();
+    (control && !control.disabled ? control : row.querySelector("select")).focus({ preventScroll: true });
+    row.scrollIntoView({ block: "nearest" });
   }
 
   function move(from, to, action) {
@@ -319,25 +372,44 @@ function setupWorkoutBuilder() {
     move(drag.from, Array.from(list.children).indexOf(drag.target));
   };
 
-  for (const id of ["air", "pushup", "morning", "lunge", "squat", "hinge"]) {
+  const originalCategories = {
+    air: "Benen", pushup: "Borst", morning: "Rug", lunge: "Benen", squat: "Benen", hinge: "Benen",
+  };
+  for (const id of new Set([...Object.keys(originalCategories), ...exerciseById.keys()])) {
     const exercise = exerciseById.get(id);
+    const category = exercise.category || originalCategories[id];
+    const equipment = exercise.equipment === "dumbbell" ? "Dumbbells" : "Eigen gewicht";
+    const detail = category + " · " + equipment;
+    const keywords = [exercise.title, exercise.datasetId !== null && exercise.datasetName, category, equipment, exercise.equipment]
+      .filter(Boolean).map(searchKey).join(" ");
     const control = button("", () => {
       if (draft.steps.length >= maxWorkoutSteps) return;
       draft.steps.push({ id, reps: 10 });
       renderSteps(exercise.title + " toegevoegd op plek " + draft.steps.length + ".",
         draft.steps.length === maxWorkoutSteps ? draft.steps.length - 1 : undefined);
     });
-    const pose = exercisePoses[exercise.movement][1];
+    const tile = document.createElement("div");
+    tile.className = "exercise-tile";
     control.dataset.add = id;
     control.setAttribute("aria-label", exercise.title + " toevoegen");
-    control.innerHTML = `<svg viewBox="0 0 250 210" fill="none" stroke="currentColor" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <circle cx="${pose.head[0]}" cy="${pose.head[1]}" r="15" fill="currentColor" stroke="none"/>
-      <polyline points="${pose.shoulder},${pose.hip},${pose.leg}"/>
-      <polyline points="${pose.shoulder},${pose.arm}"/>
-      ${exercise.equipment === "dumbbell" ? `<circle cx="${pose.arm[2]}" cy="${pose.arm[3]}" r="12"/>` : ""}
-      ${pose.rear ? `<polyline points="${pose.hip},${pose.rear}"/>` : ""}
-    </svg><b>+</b><strong>${exercise.title}</strong><small>${exercise.equipment === "dumbbell" ? "Dumbbells" : "Eigen gewicht"}</small>`;
-    catalog.append(control);
+    control.innerHTML = `<b>+</b><strong>${escapeHtml(exercise.title)}</strong><small>${escapeHtml(detail)}</small>`;
+    const preview = button("", () => {
+      const full = draft.steps.length >= maxWorkoutSteps;
+      showSheet({
+        label: detail, title: exercise.title,
+        message: [exercise.instruction, exercise.setup].filter(Boolean).join(" "),
+        primary: full ? "Terug naar workout" : "Toevoegen aan workout",
+        onPrimary: full ? null : () => control.click(),
+      });
+      ui("sheet-secondary").hidden = full;
+      releaseExample = renderMovementExample(exercise);
+    }, "exercise-preview");
+    preview.setAttribute("aria-label", "Voorbeeld van " + exercise.title);
+    preview.innerHTML = `<img alt="" loading="lazy" src="./assets/form/${id}.webp" width="72" height="54">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M5 3l8 5-8 5z"/></svg>`;
+    tile.append(control, preview);
+    choices.push({ control, category, equipment: exercise.equipment, keywords, detail });
+    catalog.append(tile);
   }
 
   function startSolo(plan) {
@@ -369,6 +441,11 @@ function setupWorkoutBuilder() {
   screens.builder.addEventListener("keydown", event => {
     if (event.key !== "Escape" || isSheetOpen()) return;
     event.stopPropagation();
+    if (event.target === search && search.value) {
+      event.preventDefault();
+      search.value = "";
+      return filterCatalog();
+    }
     back.click();
   });
   ui("build-workout").onclick = event => open("home", null, event.currentTarget);

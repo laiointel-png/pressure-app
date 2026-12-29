@@ -86,7 +86,13 @@ def health() -> dict[str, Any]:
 
 
 class RoutineStep(BaseModel):
-    id: Literal["squat", "hinge", "pushup", "lunge", "air", "morning"]
+    id: Literal[
+        "squat", "hinge", "pushup", "lunge", "air", "morning",
+        "curl", "hammer", "lateral", "front", "row", "upright", "press",
+        "extension", "seated", "jack", "bridge", "singlebridge", "situp", "crunch",
+        "kneepush", "wide", "diamond", "incline", "decline", "dbsquat", "stiff",
+        "forward", "dblunge", "bench", "kickback",
+    ]
     reps: Literal[5, 8, 10, 12, 15, 20, 25, 30]
 
 

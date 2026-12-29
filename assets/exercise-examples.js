@@ -17,11 +17,41 @@ const exercisePoses = {
   ],
 };
 
+const standingPose = exercisePoses.hinge[0];
+const bentPose = exercisePoses.hinge[1];
+const seatedPose = { head: [99,67], shoulder: [98,90], hip: [100,140], leg: [145,140,145,184,161,184] };
+const lyingPose = { head: [44,169], shoulder: [68,169], hip: [128,169], leg: [160,132,180,184,198,184], arm: [95,164,125,166] };
+
+function armPoses(base, from, to) {
+  return [{ ...base, arm: from }, { ...base, arm: to }];
+}
+
+Object.assign(exercisePoses, {
+  curl: armPoses(standingPose, [137,80,140,111], [137,80,158,56]),
+  lateral: armPoses(standingPose, [146,78,156,108], [166,48,198,45]),
+  front: armPoses(standingPose, [137,80,140,111], [165,50,197,50]),
+  row: armPoses(bentPose, [144,120,146,153], [112,79,119,108]),
+  upright: armPoses(standingPose, [137,80,140,111], [162,43,143,69]),
+  press: armPoses(seatedPose, [129,106,133,76], [107,59,107,27]),
+  extension: armPoses(seatedPose, [79,60,55,78], [87,59,85,27]),
+  kickback: armPoses(bentPose, [111,100,111,132], [111,100,80,112]),
+  bench: armPoses(lyingPose, [69,139,69,105], [41,177,44,145]),
+  jack: [
+    { ...standingPose, arm: [147,77,151,108], rear: [123,144,122,184,105,184] },
+    { ...standingPose, arm: [158,32,181,9], leg: [153,141,174,179,190,179], rear: [107,141,86,179,70,179] },
+  ],
+  bridge: [lyingPose, { ...lyingPose, hip: [126,146], leg: [166,125,180,184,198,184] }],
+  crunch: [lyingPose, { ...lyingPose, head: [58,125], shoulder: [79,143], arm: [107,135,138,131] }],
+  situp: [lyingPose, { ...lyingPose, head: [110,88], shoulder: [114,111], arm: [141,103,170,103] }],
+  kneepush: exercisePoses.pushup.map(pose => ({ ...pose, leg: [88,184,45,165,44,150] })),
+  elevated: exercisePoses.pushup,
+});
+
 function renderMovementExample(exercise) {
   const { movement } = exercise;
   const weighted = exercise.equipment === "dumbbell";
   const clip = exercise.id || movement;
-  const [muscles, mistake] = {
+  const [muscles, mistake] = exercise.tip ? [exercise.category, exercise.tip] : {
     squat: ["Bovenbenen en billen", "Niet halverwege stoppen. Kom weer rechtop."],
     hinge: ["Hamstrings en billen", "Maak er geen squat van. Beweeg vanuit je heupen."],
     pushup: ["Borst en triceps", "Laat je heupen niet zakken. Houd je romp in één lijn."],
@@ -102,7 +132,8 @@ function renderMovementExample(exercise) {
     download = new AbortController();
     const { signal } = download;
     try {
-      const response = await fetch("./assets/form/" + clip + (diagonal ? "-angle.mp4" : "-side.mp4"), { signal });
+      const suffix = exercise.singleView ? "" : diagonal ? "-angle" : "-side";
+      const response = await fetch("./assets/form/" + clip + suffix + ".mp4", { signal });
       if (!response.ok) throw new Error("Voorbeeld niet beschikbaar");
       const data = await response.blob();
       if (signal.aborted || !video.isConnected) return;
@@ -117,7 +148,8 @@ function renderMovementExample(exercise) {
     if (!video.isConnected || !objectUrl) return;
     video.hidden = false;
     animation.style.display = "none";
-    angle.hidden = speed.hidden = seek.hidden = false;
+    speed.hidden = seek.hidden = false;
+    angle.hidden = Boolean(exercise.singleView);
     video.playbackRate = slow ? 0.5 : 1;
     video.currentTime = position * video.duration;
     playback(paused);

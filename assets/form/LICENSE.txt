@@ -5,7 +5,7 @@ https://github.com/cihataykas/talktofit-3d-exercises/tree/af19398b6309c9985e064c
 See PROVENANCE.md there for the source of the body and movements.
 
 Pre-rendered at 640x480, 25 fps using the upstream web player and Three.js
-0.188.0. No third-party JavaScript is shipped. Each clip has a fixed side
+0.188.0. No third-party JavaScript is shipped. The original six clips have a fixed side
 and oblique angle. Muscle shares are from data/catalog.json. Speed is
 normalized to 80 frames per rep (160 frames per alternating lunge pair).
 air: bodyweight-squat
@@ -14,6 +14,36 @@ pushup: push-up
 lunge: walking-lunge, shifted one quarter cycle
 morning: hip-hinge-drill (unweighted good morning)
 hinge: kettlebell-romanian-deadlift, substituting the dumbbell mesh in both hands
+
+Builder thumbnails are WebP renders of frame 40 from these clips (the
+oblique view for the original six).
+Additional exercises use one fixed view per clip. The bench mesh is
+from gym3d; see gym3d-LICENSE.txt. Source motion IDs:
+curl: dumbbell-curl
+hammer: dumbbell-hammer-curl
+lateral: dumbbell-lateral-raise
+front: dumbbell-front-raise
+row: dumbbell-row-bilateral
+upright: dumbbell-upright-row
+press: dumbbell-seated-overhead-press
+extension: dumbbell-seated-overhead-tricep-extension
+seated: dumbbell-seated-lateral-raises
+jack: jumping-jack
+bridge: glute-bridge
+singlebridge: single-leg-glute-bridge
+situp: sit-up
+crunch: crunches
+kneepush: bodyweight-knee-push-ups
+wide: wide-push-up
+diamond: diamond-push-ups
+incline: incline-push-up
+decline: decline-push-up
+dbsquat: dumbbell-squat
+stiff: dumbbell-stiff-leg-deadlift
+forward: forward-lunge
+dblunge: dumbbell-alternating-forward-lunge
+bench: dumbbell-bench-press
+kickback: dumbbell-tricep-kickback
 
 MIT License
 

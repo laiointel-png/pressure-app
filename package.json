@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build:coach": "npm --prefix coach run build",
-    "verify": "node --check script.js && node --check assets/movement.js && node --check assets/workout-builder.js && node --check coach/intelligence.js && node --check assets/pulse.js && node --check sw.js && node --check backend/presence/server.mjs && node scripts/a11y_check.mjs",
+    "verify": "node --check script.js && node --check assets/movement.js && node --check assets/exercise-catalog.js && node --check assets/exercise-examples.js && node --check assets/workout-builder.js && node --check coach/intelligence.js && node --check assets/pulse.js && node --check sw.js && node --check backend/presence/server.mjs && node scripts/a11y_check.mjs",
     "preserve": "npm run build:coach",
     "pretest:smoke": "npm run build:coach",
     "serve": "python3 -m http.server 5173",

@@ -1,0 +1,210 @@
+const trackedExercises = (() => {
+  const facing = "Kijk naar de telefoon. Houd beide armen en je heupen in beeld.";
+  const sideways = "Draai je zij naar de telefoon. Houd je armen en heupen in beeld.";
+  const floor = "Zet je telefoon laag naast je. Houd je hele lichaam in beeld.";
+  const legs = "Zet je telefoon naast je. Houd beide benen en voeten in beeld.";
+  const push = [floor, "Begin met gestrekte armen.", "Laat je borst zakken.", "Strek je armen weer."];
+  const raise = ["Omhoog", "Omlaag"];
+  const profiles = {
+    curl: [sideways, "Laat je armen naast je lichaam hangen.", "Buig beide ellebogen.", "Laat je armen weer zakken.", raise],
+    lateral: [facing, "Begin met je armen laag.", "Til je armen zijwaarts.", "Laat je armen weer zakken.", raise],
+    front: [sideways, "Sta rechtop met je armen laag.", "Hef je armen voor je.", "Laat je armen weer zakken.", raise],
+    row: [sideways, "Buig voorover en laat je armen hangen.", "Trek je ellebogen naar achteren.", "Laat je armen zakken.", ["Trek", "Laat zakken"]],
+    upright: [facing, "Sta rechtop met je armen laag.", "Trek de gewichten langs je romp omhoog.", "Laat je armen zakken.", raise],
+    press: ["Kijk naar de telefoon. Laat ruimte boven je hoofd.", "Houd je handen naast je schouders.", "Druk beide armen omhoog.", "Zak terug naar schouderhoogte.", raise],
+    extension: [sideways, "Begin met gebogen armen achter je hoofd.", "Strek je armen omhoog.", "Buig je ellebogen weer.", raise],
+    jack: ["Kijk naar de telefoon. Houd je handen en voeten in beeld.", "Voeten bij elkaar, armen omlaag.", "Spring uit, armen omhoog.", "Spring terug en laat je armen zakken.", ["Open", "Sluit"]],
+    bridge: [floor, "Begin op je rug met je heupen laag.", "Til je heupen op.", "Laat je heupen weer zakken.", raise],
+    situp: [floor, "Lig op je rug met gebogen knieën.", "Kom overeind.", "Rol terug naar de grond.", raise],
+    crunch: [floor, "Lig op je rug met gebogen knieën.", "Til je schouders op.", "Laat je schouders weer zakken.", raise],
+    kneepush: push,
+    pushup: push,
+    elevated: push,
+    squat: [legs, "Begin rechtop.", "Zak door je knieën.", "Kom weer helemaal rechtop."],
+    hinge: [legs, "Begin rechtop.", "Buig vanuit je heupen.", "Kom weer helemaal rechtop."],
+    lunge: [legs, "Begin rechtop.", "Stap uit en buig beide knieën.", "Stap terug en kom rechtop."],
+    bench: ["Zet je telefoon schuin naast de bank. Houd je armen in beeld.", "Strek je armen boven je borst.", "Laat de gewichten zakken.", "Druk beide gewichten omhoog."],
+    kickback: [sideways, "Buig voorover met je ellebogen gebogen.", "Strek je armen naar achteren.", "Buig je ellebogen weer.", ["Strek", "Buig"]],
+  };
+  const entries = [
+    {
+      id: "curl", title: "Biceps curl", movement: "curl", category: "Armen",
+      datasetId: "0294", datasetName: "dumbbell biceps curl", equipment: "dumbbell",
+      target: "biceps", muscleGroup: "forearms", secondaryMuscles: ["forearms"],
+      instruction: "Sta rechtop met je handpalmen naar voren. Buig beide armen naar je schouders en laat de gewichten rustig zakken.",
+      tip: "Houd je bovenarmen naast je romp.",
+    },
+    {
+      id: "hammer", title: "Hammer curl", movement: "curl", category: "Armen",
+      datasetId: "0313", datasetName: "dumbbell hammer curl", equipment: "dumbbell",
+      target: "biceps", muscleGroup: "forearms", secondaryMuscles: ["forearms"],
+      instruction: "Houd je handpalmen naar elkaar en je duimen omhoog. Buig beide ellebogen en laat je armen weer zakken.",
+      tip: "Houd je polsen recht en zwaai niet mee.",
+    },
+    {
+      id: "lateral", title: "Lateral raise", movement: "lateral", category: "Schouders",
+      datasetId: "0334", datasetName: "dumbbell lateral raise", equipment: "dumbbell",
+      target: "delts", muscleGroup: "traps", secondaryMuscles: ["traps"],
+      instruction: "Til je armen zijwaarts tot schouderhoogte en laat ze rustig zakken.",
+      tip: "Houd je schouders laag en je ellebogen licht gebogen.",
+    },
+    {
+      id: "front", title: "Front raise", movement: "front", category: "Schouders",
+      datasetId: "0310", datasetName: "dumbbell front raise", equipment: "dumbbell",
+      target: "delts", muscleGroup: "biceps", secondaryMuscles: ["biceps", "trapezius"],
+      instruction: "Til beide gewichten vóór je op tot schouderhoogte. Laat ze samen zakken.",
+      tip: "Houd je romp stil en beweeg vanuit de schouders.",
+    },
+    {
+      id: "row", title: "Bent-over row", movement: "row", category: "Rug",
+      datasetId: "0293", datasetName: "dumbbell bent over row", equipment: "dumbbell",
+      target: "upper back", muscleGroup: "biceps", secondaryMuscles: ["biceps", "forearms"],
+      instruction: "Buig voorover vanuit je heupen. Trek de gewichten naar je zij en strek je armen weer.",
+      tip: "Laat de gewichten zakken zonder je romp op te tillen.",
+    },
+    {
+      id: "upright", title: "Upright row", movement: "upright", category: "Schouders",
+      datasetId: "0437", datasetName: "dumbbell upright row", equipment: "dumbbell",
+      target: "delts", muscleGroup: "traps", secondaryMuscles: ["traps", "biceps"],
+      instruction: "Trek de gewichten dicht langs je lichaam omhoog. Laat ze beheerst terugzakken.",
+      tip: "Leid met je ellebogen en blijf onder schouderhoogte.",
+    },
+    {
+      id: "press", title: "Seated shoulder press", movement: "press", category: "Schouders",
+      datasetId: "0405", datasetName: "dumbbell seated shoulder press", equipment: "dumbbell",
+      target: "delts", muscleGroup: "triceps", secondaryMuscles: ["triceps", "upper back"],
+      instruction: "Ga stevig zitten met de gewichten naast je schouders. Duw ze boven je hoofd en zak terug naar schouderhoogte.",
+      tip: "Houd je rug stil en beweeg beide armen tegelijk.",
+    },
+    {
+      id: "extension", title: "Triceps extension", movement: "extension", category: "Armen",
+      datasetId: "2188", datasetName: "dumbbell seated triceps extension", equipment: "dumbbell",
+      target: "triceps", muscleGroup: "shoulders", secondaryMuscles: ["shoulders"],
+      instruction: "Ga zitten met een dumbbell in beide handen achter je hoofd. Strek je ellebogen en laat het gewicht beheerst terugzakken.",
+      tip: "Houd je bovenarmen naast je hoofd.",
+    },
+    {
+      id: "seated", title: "Seated lateral raise", movement: "lateral", category: "Schouders",
+      datasetId: "0395", datasetName: "dumbbell seated lateral raise v. 2", equipment: "dumbbell",
+      target: "delts", muscleGroup: "traps", secondaryMuscles: ["traps", "triceps"],
+      instruction: "Zit rechtop met je voeten op de grond. Til beide armen zijwaarts tot schouderhoogte en laat ze zakken.",
+      tip: "Houd je schouders laag en zwaai niet mee.",
+    },
+    {
+      id: "jack", title: "Jumping jack", movement: "jack", category: "Cardio",
+      datasetId: "3224", datasetName: "jack jump (male)", equipment: "body weight",
+      target: "cardiovascular system", muscleGroup: "quadriceps", secondaryMuscles: ["quadriceps", "calves"],
+      instruction: "Begin met de voeten bij elkaar en armen laag. Spring uit met je armen boven je hoofd en spring terug.",
+      tip: "Land zacht. Armen en voeten bewegen tegelijk.",
+    },
+    {
+      id: "bridge", title: "Glute bridge", movement: "bridge", category: "Benen",
+      datasetId: "3013", datasetName: "low glute bridge on floor", equipment: "body weight",
+      target: "glutes", muscleGroup: "hamstrings", secondaryMuscles: ["hamstrings", "core"],
+      instruction: "Lig op je rug met je knieën gebogen en voeten plat. Til je heupen op en laat ze gecontroleerd zakken.",
+      tip: "Breng schouders, heupen en knieën in één lijn.",
+    },
+    {
+      id: "singlebridge", title: "Single-leg bridge", movement: "bridge", category: "Benen",
+      datasetId: "3645", datasetName: "single leg bridge with outstretched leg", equipment: "body weight",
+      target: "glutes", muscleGroup: "hamstrings", secondaryMuscles: ["hamstrings", "quadriceps"],
+      instruction: "Lig op je rug met één voet plat en het andere been gestrekt. Hef en laat je heupen zakken. Wissel per set van been.",
+      tip: "Houd je bekken recht en de steunvoet stil.",
+    },
+    {
+      id: "situp", title: "Sit-up", movement: "situp", category: "Core",
+      datasetId: "0735", datasetName: "sit-up v. 2", equipment: "body weight",
+      target: "abs", muscleGroup: "hip flexors", secondaryMuscles: ["hip flexors"],
+      instruction: "Lig op je rug met gebogen knieën. Kom helemaal overeind en rol terug tot je schouders op de grond zijn.",
+      tip: "Houd je voeten stil en trek niet aan je nek.",
+    },
+    {
+      id: "crunch", title: "Crunch", movement: "crunch", category: "Core",
+      datasetId: "0274", datasetName: "crunch floor", equipment: "body weight",
+      target: "abs", muscleGroup: "hip flexors", secondaryMuscles: ["hip flexors"],
+      instruction: "Lig op je rug met gebogen knieën. Rol je schouders van de grond en laat ze rustig terugzakken.",
+      tip: "Houd je onderrug op de grond. Kom niet helemaal overeind.",
+    },
+    {
+      id: "kneepush", title: "Knie push-up", movement: "kneepush", category: "Borst",
+      datasetId: "3211", datasetName: "kneeling push-up (male)", equipment: "body weight",
+      target: "pectorals", muscleGroup: "triceps", secondaryMuscles: ["triceps", "shoulders"],
+      instruction: "Steun op je handen en knieën. Laat je borst zakken en strek je armen weer.",
+      tip: "Houd schouders, heupen en knieën in één lijn.",
+    },
+    {
+      id: "wide", title: "Wide push-up", movement: "pushup", category: "Borst",
+      datasetId: "1311", datasetName: "wide hand push up", equipment: "body weight",
+      target: "pectorals", muscleGroup: "triceps", secondaryMuscles: ["triceps", "shoulders"],
+      instruction: "Zet je handen breder dan je schouders. Zak door je ellebogen en druk jezelf omhoog.",
+      tip: "Houd je heupen op één lijn met je romp.",
+    },
+    {
+      id: "diamond", title: "Diamond push-up", movement: "pushup", category: "Borst",
+      datasetId: "0283", datasetName: "diamond push-up", equipment: "body weight",
+      target: "triceps", muscleGroup: "chest", secondaryMuscles: ["chest", "shoulders"],
+      instruction: "Zet je handen dicht bij elkaar onder je borst. Laat je borst zakken en druk jezelf omhoog.",
+      tip: "Houd je ellebogen dicht bij je romp.",
+    },
+    {
+      id: "incline", title: "Incline push-up", movement: "elevated", category: "Borst",
+      datasetId: "0493", datasetName: "incline push-up", equipment: "body weight",
+      target: "pectorals", muscleGroup: "triceps", secondaryMuscles: ["triceps", "shoulders"],
+      instruction: "Plaats beide handen op een stevige verhoging. Laat je borst naar de rand zakken en druk jezelf op.",
+      tip: "Gebruik een stabiele bank die niet verschuift.",
+    },
+    {
+      id: "decline", title: "Decline push-up", movement: "elevated", category: "Borst",
+      datasetId: "0279", datasetName: "decline push-up", equipment: "body weight",
+      target: "pectorals", muscleGroup: "triceps", secondaryMuscles: ["triceps", "shoulders"],
+      instruction: "Plaats je voeten op een stevige verhoging en je handen op de grond. Laat je borst zakken en druk jezelf op.",
+      tip: "Houd je lichaam in één lijn, ook onderaan.",
+    },
+    {
+      id: "dbsquat", title: "Dumbbell squat", movement: "squat", category: "Benen",
+      datasetId: "0413", datasetName: "dumbbell squat", equipment: "dumbbell",
+      target: "glutes", muscleGroup: "quadriceps", secondaryMuscles: ["quadriceps", "hamstrings", "calves"],
+      instruction: "Houd een dumbbell in elke hand naast je lichaam. Zak door je knieën en kom weer rechtop.",
+      tip: "Laat je knieën in de richting van je tenen bewegen.",
+    },
+    {
+      id: "stiff", title: "Stiff-leg deadlift", movement: "hinge", category: "Benen",
+      datasetId: "0432", datasetName: "dumbbell stiff leg deadlift", equipment: "dumbbell",
+      target: "glutes", muscleGroup: "hamstrings", secondaryMuscles: ["hamstrings", "lower back"],
+      instruction: "Houd de gewichten voor je bovenbenen. Buig vanuit je heupen met bijna gestrekte benen en kom terug.",
+      tip: "Houd je rug lang en zet je knieën niet op slot.",
+    },
+    {
+      id: "forward", title: "Forward lunge", movement: "lunge", category: "Benen",
+      datasetId: "3470", datasetName: "forward lunge (male)", equipment: "body weight",
+      target: "glutes", muscleGroup: "quadriceps", secondaryMuscles: ["quadriceps", "hamstrings", "calves"],
+      instruction: "Stap naar voren, buig beide knieën en stap terug. Wissel links en rechts af. Elke stap telt één keer.",
+      tip: "Houd je romp rechtop bij het terugstappen.",
+    },
+    {
+      id: "dblunge", title: "Dumbbell lunge", movement: "lunge", category: "Benen",
+      datasetId: "0336", datasetName: "dumbbell lunge", equipment: "dumbbell",
+      target: "glutes", muscleGroup: "quadriceps", secondaryMuscles: ["quadriceps", "hamstrings", "calves"],
+      instruction: "Houd de gewichten naast je lichaam. Stap naar voren en terug. Wissel van been. Elke stap telt één keer.",
+      tip: "Laat de gewichten niet meezwaaien.",
+    },
+    {
+      id: "bench", title: "Dumbbell bench press", movement: "bench", category: "Borst",
+      datasetId: "0289", datasetName: "dumbbell bench press", equipment: "dumbbell",
+      target: "pectorals", muscleGroup: "triceps", secondaryMuscles: ["triceps", "shoulders"],
+      instruction: "Lig met je rug op een stevige bank. Begin met de gewichten boven je borst. Laat ze naast je borst zakken en druk ze omhoog.",
+      tip: "Houd je voeten op de grond en je polsen boven je ellebogen.",
+    },
+    {
+      id: "kickback", title: "Triceps kickback", movement: "kickback", category: "Armen",
+      datasetId: "1741", datasetName: "dumbbell standing bent over two arm triceps extension", equipment: "dumbbell",
+      target: "triceps", muscleGroup: "shoulders", secondaryMuscles: ["shoulders", "back"],
+      instruction: "Buig voorover met je ellebogen naast je romp. Strek beide onderarmen naar achteren en buig ze weer.",
+      tip: "Houd je bovenarmen stil tijdens het strekken.",
+    },
+  ];
+  return entries.map(entry => {
+    const [setup, start, descend, finish, phases] = profiles[entry.movement];
+    return { ...entry, setup, start, descend, finish, phases, singleView: true, cues: [setup, start, entry.tip] };
+  });
+})();

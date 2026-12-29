@@ -1113,8 +1113,8 @@ const exerciseLibrary = [
     movement: "pushup",
     descend: "Buig je ellebogen en zak rustig.",
     short: "Volledige push-ups",
-    datasetId: "0258",
-    datasetName: "clock push-up",
+    datasetId: "0662",
+    datasetName: "push-up",
     equipment: "body weight",
     target: "pectorals",
     muscleGroup: "triceps",
@@ -1156,6 +1156,7 @@ exerciseLibrary.push(
     instruction: "Houd je knieën licht gebogen, schuif je heupen naar achteren en buig voorover. Kom weer rechtop.",
   },
 );
+exerciseLibrary.push(...trackedExercises);
 const exerciseById = new Map(exerciseLibrary.map(item => [item.id || item.movement, item]));
 
 function templateRoutine(template, reps = 10) {
@@ -2058,9 +2059,9 @@ function updateHome() {
   setText("#progress-pill", left ? `Nog ${left} te gaan` : "Alles klaar");
   setText("#today-label", left ? `Vandaag · vóór ${state.group.deadline}` : "Vandaag · voltooid");
   setText("#home-title", left ? current.title : "Training klaar!");
-  const setup = current.movement === "squat" ? "Begin rechtop, van voren of opzij." :
+  const setup = current.setup || (current.movement === "squat" ? "Begin rechtop, van voren of opzij." :
     current.movement === "pushup" ? "Zet je telefoon laag, voor of naast je. Houd je handen in beeld." :
-      "Zet je telefoon naast je en kom helemaal in beeld.";
+      "Zet je telefoon naast je en kom helemaal in beeld.");
   setText("#trace-title", routineName(workout.routine));
   setText("#mission-copy", left ? `${current.reps} herhalingen. ${setup}` : "Alle oefeningen zijn afgerond.");
   document.querySelector("#edit-workout").hidden = Boolean(state.group.joined);
@@ -3357,7 +3358,7 @@ function showExample(index = state.activeExerciseIndex) {
   showSheet({
     label: !soloSession && index < state.todayChecks ? "Vandaag afgerond" : "Voorbeeld · 3,2 s per herhaling",
     title: exercise.title,
-    message: exercise.instruction,
+    message: [exercise.instruction, exercise.setup].filter(Boolean).join(" "),
     primary: canStart ? "Start oefening" : "Terug naar training",
     onPrimary: canStart ? openCamera : null,
   });
@@ -3488,12 +3489,15 @@ function movementHint() {
   if (!vision.poseLandmarker) return "Bewegingsherkenning laden…";
   const exercise = currentExercise();
   if (!counter.tracked) {
+    if (exercise.setup) return exercise.setup;
     if (exercise.movement === "squat") return "Zorg dat je schouders, heupen en knieën in beeld zijn.";
     if (exercise.movement === "pushup") return "Zet je telefoon laag. Houd je schouders, polsen en heupen in beeld.";
     if (exercise.movement === "lunge") return "Zet de camera opzij. Houd beide benen en voeten in beeld.";
     return "Zet de camera opzij. Houd je schouders, heupen en knieën in beeld.";
   }
   if (counter.tooFast && performance.now() - counter.started < 2200) return "Niet geteld. Beweeg iets langzamer.";
+  if (counter.expected === "start" && exercise.start) return exercise.start;
+  if (counter.expected === "return" && exercise.finish) return exercise.finish;
   if (counter.expected === "start") return exercise.movement === "pushup"
     ? "Begin in plank met gestrekte armen." : "Sta even rechtop om de teller te starten.";
   if (counter.expected === "return") return exercise.movement === "pushup"
@@ -3663,7 +3667,7 @@ function updateTempo(counter, ready) {
     } else if (counter.departure != null) {
       const rising = counter.expected === "return";
       step = rising ? "2" : "1";
-      phase = rising ? "↑ Omhoog" : "↓ Omlaag";
+      phase = currentExercise().phases?.[rising ? 1 : 0] || (rising ? "↑ Omhoog" : "↓ Omlaag");
       speed = seconds(Math.max(0, now - counter.departure)) + " / 3,2 s";
     } else if (last && !counter.tooFast && now - counter.started < 2200) {
       step = "3";
@@ -3691,7 +3695,8 @@ function updateTraceGateUI() {
   const counter = vision.counter;
   const status = state.cameraPaused ? "Pauze" : ready ? "Doel gehaald" : vision.error ? "Geen telling"
     : vision.requesting || !vision.poseLandmarker ? "Camera" : !counter.tracked ? "Zoekt houding"
-    : counter.expected === "start" ? "Startpositie" : counter.expected === "return" ? "Omhoog" : "Omlaag";
+    : counter.expected === "start" ? "Startpositie"
+    : currentExercise().phases?.[counter.expected === "return" ? 1 : 0] || (counter.expected === "return" ? "Omhoog" : "Omlaag");
   const label = count > repGoal ? String(count) : `${count} / ${repGoal}`;
   const acceptButton = document.querySelector("#simulate-verify");
   const disabled = !ready || !canTrack();

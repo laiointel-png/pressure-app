@@ -509,11 +509,45 @@
           <form id="builder-form">
             <label for="workout-name">Naam van je workout</label>
             <input id="workout-name" type="text" maxlength="40" placeholder="Bijv. Ochtendkracht" autocomplete="off">
-            <h2>Oefeningen toevoegen</h2>
-            <p>Tik op een oefening. Tik nog eens voor een extra set.</p>
-            <div id="exercise-catalog"></div>
+            <div class="exercise-picker" role="group" aria-labelledby="exercise-heading">
+              <div class="exercise-tools">
+                <h2 id="exercise-heading">Oefeningen toevoegen</h2>
+                <button id="exercise-reset" type="button" aria-controls="exercise-catalog" hidden>Wis filters</button>
+              </div>
+              <div class="exercise-search">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+                <input id="exercise-search" type="search" aria-label="Zoek een oefening" placeholder="Zoek een oefening"
+                  aria-controls="exercise-catalog" autocomplete="off" enterkeyhint="search">
+              </div>
+              <div class="exercise-filters">
+                <select id="exercise-category" aria-label="Categorie" aria-controls="exercise-catalog">
+                  <option value="">Alle categorieën</option>
+                  <option>Benen</option>
+                  <option>Armen</option>
+                  <option>Borst</option>
+                  <option>Schouders</option>
+                  <option>Rug</option>
+                  <option>Core</option>
+                  <option>Cardio</option>
+                </select>
+                <select id="exercise-equipment" aria-label="Materiaal" aria-controls="exercise-catalog">
+                  <option value="">Alle materialen</option>
+                  <option value="body weight">Eigen gewicht</option>
+                  <option value="dumbbell">Dumbbells</option>
+                </select>
+              </div>
+              <div class="exercise-tools">
+                <span id="exercise-count" role="status" aria-live="polite" aria-atomic="true"></span>
+                <button id="builder-jump" type="button" aria-controls="builder-steps" hidden>
+                  Naar stappen (<span id="builder-chosen">0</span>) <span aria-hidden="true">↓</span>
+                </button>
+              </div>
+              <div id="exercise-catalog" role="group" aria-label="Oefeningen" aria-describedby="exercise-hint"></div>
+              <p id="exercise-empty" hidden>Geen oefeningen gevonden. Pas je zoekopdracht aan of wis de filters.</p>
+              <p id="exercise-hint"></p>
+            </div>
             <div class="builder-heading">
-              <h2>Jouw volgorde</h2>
+              <h2 id="builder-order" tabindex="-1">Jouw volgorde</h2>
               <strong id="builder-total"></strong>
             </div>
             <ol id="builder-steps" aria-label="Oefeningen in je workout"></ol>
@@ -1055,6 +1089,7 @@
       </section>
     </main>
 
+    <script src="./assets/exercise-catalog.js?v=dev"></script>
     <script src="./assets/movement.js?v=dev"></script>
     <script src="./assets/exercise-examples.js?v=dev"></script>
     <script src="./assets/workout-builder.js?v=dev"></script>
