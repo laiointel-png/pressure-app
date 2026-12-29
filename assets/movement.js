@@ -57,6 +57,7 @@ function pushupPhase(sides, standing, movement) {
     (hip.z + other.hip.z - shoulder.z - other.shoulder.z) > torso * 1.15 &&
     Math.abs(other.shoulder.y - shoulder.y) < torso * 0.45 &&
     Math.abs(other.wrist.y - wrist.y) < torso * 0.45;
+  if (front && movement !== "pushup") return null;
   if (!front) {
     const end = movement === "kneepush" ? knee : ankle || knee || hip;
     if (!end || (movement === "kneepush" && ankle && jointAngle(hip, knee, ankle) > 140)) return null;
@@ -81,8 +82,10 @@ function lungePhase(sides, standing) {
   const leg = jointAngle(hip, knee, ankle);
   const other = sides[1];
   const otherLeg = other ? jointAngle(other.hip, other.knee, other.ankle) : 0;
+  const splitStance = other && Math.abs(ankle.x - other.ankle.x) > height &&
+    Math.min(leg, otherLeg) >= 140 && Math.abs(shoulder.x - hip.x) < height * 0.35;
   const extended = Math.max(leg, otherLeg) >= 140 && (!other || Math.min(leg, otherLeg) >= 105) &&
-    jointAngle(shoulder, hip, knee) >= 135;
+    (jointAngle(shoulder, hip, knee) >= 135 || splitStance);
   const drop = standing ? (hip.y - standing.hipY) / standing.height : 0;
   if (extended && drop < 0.22 && knee.y - hip.y >= height * 0.4) return "top";
   if (!other || !standing) return null;
@@ -91,7 +94,13 @@ function lungePhase(sides, standing) {
     Math.abs(ankle.y - other.ankle.y) > 0.17 * standing.height &&
     Math.max(leg, otherLeg) >= 112;
   const bent = Math.min(leg, otherLeg) <= 120 && (Math.max(leg, otherLeg) <= 135 || staggered);
-  return drop >= 0.32 && bent && (stride > 0.7 || staggered) ? "bottom" : "moving";
+  const depthStride = Math.abs(shoulder.x - other.shoulder.x) > height * 0.5 &&
+    Math.abs(ankle.z - other.ankle.z) > standing.height * 1.5 &&
+    Math.abs(knee.y - other.knee.y) > standing.height * 0.22 && height > standing.height * 0.86 &&
+    Math.abs(shoulder.x - hip.x) < height * 0.35;
+  const walking = depthStride && drop >= 0.2 && shoulder.y - standing.shoulderY >= standing.height * 0.32;
+  const lowered = Math.min(knee.y - hip.y, other.knee.y - other.hip.y) < height * 0.55;
+  return bent && lowered && (walking || (drop >= 0.32 && (stride > 0.7 || staggered))) ? "bottom" : "moving";
 }
 
 const pushMovements = new Set(["pushup", "kneepush", "elevated"]);
@@ -102,7 +111,41 @@ function cyclePhase(start, peak) {
   return peak ? "bottom" : "moving";
 }
 
+function armLength({ shoulder, elbow, wrist }) {
+  return Math.hypot(shoulder.x - elbow.x, shoulder.y - elbow.y) +
+    Math.hypot(wrist.x - elbow.x, wrist.y - elbow.y);
+}
+
+function overheadPhase(movement, sides) {
+  const [side, other] = sides;
+  const { shoulder, elbow, wrist, hip } = side;
+  const length = armLength(side);
+  if (length < 0.02 || (hip && hip.y - shoulder.y < length * 0.38)) return null;
+  const spread = other && Math.abs(wrist.x - other.wrist.x) / length;
+  const bend = jointAngle(shoulder, elbow, wrist);
+  const hand = (shoulder.y - wrist.y) / length;
+  const upper = (shoulder.y - elbow.y) / length;
+  if (movement === "press") {
+    if (!other || armLength(other) < 0.035 || length < 0.035) return null;
+    const farReach = other.shoulder.y - other.wrist.y;
+    const farHand = farReach / armLength(other);
+    return cyclePhase(spread > 0.5 && bend < 105 && hand < 0.62 && hand > -0.22 && upper < 0.06 &&
+      farHand > -0.22 && farReach < length * 0.72 && other.shoulder.y - other.elbow.y < length * 0.18,
+      hand > 0.79 && farHand > 0.76 && bend >= 122 && upper > 0.22);
+  }
+  if (other && Math.abs(wrist.x - other.wrist.x) > (hip ? (hip.y - shoulder.y) * 0.65 : length * 0.52)) return null;
+  if (hip) {
+    const height = Math.hypot(shoulder.x - hip.x, shoulder.y - hip.y);
+    if (hip.y - shoulder.y < 0.82 * height || height < 0.06) return null;
+    return cyclePhase(hand > 0 && hand * length < 0.46 * height && (bend < 120 || upper * length < 0.16 * height),
+      hand * length > 0.71 * height && upper * length > 0.21 * height && bend > 142 && jointAngle(hip, shoulder, elbow) > 125);
+  }
+  if (!other || upper < 0.28) return null;
+  return cyclePhase(bend < 100 && hand > 0 && hand < 0.71, hand > 0.85 && bend >= 125);
+}
+
 function armPhase(movement, sides, standing) {
+  if (movement === "press" || movement === "extension") return overheadPhase(movement, sides);
   const { shoulder, elbow, wrist, hip } = sides[0];
   const height = Math.hypot(shoulder.x - hip.x, shoulder.y - hip.y);
   if (height < 0.06) return null;
@@ -115,10 +158,17 @@ function armPhase(movement, sides, standing) {
   const other = sides[1];
   if (movement === "bench") {
     if (Math.abs(upright) > 0.36) return null;
-    return cyclePhase(hand < -0.65 && bend >= 122, hand > -0.18 && upper > 0.05 &&
+    return cyclePhase(hand < -0.72 && bend >= 122, hand > -0.46 && upper > 0.05 &&
       standing && Math.abs(shoulder.y - standing.shoulderY) < height * 0.25);
   }
-  if (standing && Math.abs(shoulder.y - standing.shoulderY) > standing.height * 0.26) return null;
+  if (movement === "row" && other && upright > 0 && upright < 0.96 && armLength(sides[0]) > height * 1.25) {
+    const length = armLength(sides[0]);
+    const pull = (elbow.y - hip.y) / length;
+    const hang = (wrist.y - shoulder.y) / length;
+    return cyclePhase(pull > 0.12 && hang > 0.87 && bend > 136,
+      pull < 0.06 && hang < 0.82 && bend < 148 && other.wrist.y < other.hip.y + length * 0.4);
+  }
+  if (standing && Math.abs(shoulder.y - standing.shoulderY) > standing.height * (movement === "front" ? 0.48 : 0.26)) return null;
   if (movement === "row" || movement === "kickback") {
     if (upright < -0.1 || upright > 0.84) return null;
     if (movement === "row") {
@@ -132,28 +182,30 @@ function armPhase(movement, sides, standing) {
     case "curl":
       return cyclePhase(bend > 145 && hand > 0.6 && lift < 35,
         bend < 94 && hand < 0.5 && upper > 0.28 && lift < 36);
-    case "front":
+    case "front": {
+      const facing = other && Math.abs(shoulder.x - other.shoulder.x) > height * 0.45 &&
+        Math.abs(shoulder.z - other.shoulder.z) < height * 0.95;
+      if (facing && hand > 0.8 && reach < 0.35 && lift < 45 &&
+          other.wrist.y - other.shoulder.y > height * 0.8) return "top";
+      if (facing &&
+          Math.abs(wrist.x - other.wrist.x) < height * 2.1 &&
+          shoulder.z - wrist.z > height && other.shoulder.z - other.wrist.z > height &&
+          Math.abs(hand) < 0.3 && Math.abs(other.wrist.y - other.shoulder.y) < height * 0.3 &&
+          Math.abs(upper) < 0.22 && Math.abs(other.elbow.y - other.shoulder.y) < height * 0.22) return "bottom";
       if (other && Math.abs(wrist.x - other.wrist.x) > height * 1.4) return null;
-      return cyclePhase(upper > 0.34 && lift < 28 && reach < 0.35 && hand > 0.43,
-        hand < 0.25 && hand > -0.3 && lift > 48 && bend > 125 && reach > 0.62);
+      return cyclePhase(upper > 0.34 && lift < 28 && reach < 0.6 && hand > 0.43,
+        hand < 0.25 && hand > -0.65 && lift > 48 && bend > 125 && reach > 0.62);
+    }
     case "lateral": {
       if (!other) return null;
       const span = Math.abs(wrist.x - other.wrist.x) / height;
       const otherHand = (other.wrist.y - other.shoulder.y) / height;
       return cyclePhase(upper > 0.33 && lift < 38 && span < 1.55 && hand > 0.42,
-        lift > 68 && bend > 135 && Math.abs(hand) < 0.28 && Math.abs(otherHand) < 0.28 && span > 1.85);
+        lift > 68 && bend > 135 && Math.abs(hand) < 0.28 && Math.abs(otherHand) < 0.28 && span > 2.1);
     }
     case "upright":
       return cyclePhase(upper > 0.34 && lift < 35 && hand > 0.52 && bend > 135,
         upper < 0.22 && lift > 66 && bend < 104 && hand > upper && hand < 0.48);
-    case "press":
-      if (!other) return null;
-      return cyclePhase(bend < 110 && hand < 0.18 && hand > -0.4 && upper > 0.14,
-        hand < -0.62 && other.wrist.y < other.shoulder.y - height * 0.58 && bend > 132 && lift > 135);
-    case "extension":
-      if (other && Math.abs(wrist.x - other.wrist.x) > height * 0.65) return null;
-      return cyclePhase(hand > -0.46 && hand < 0.12 && upper < 0.15 && (bend < 120 || upper > -0.16),
-        hand < -0.71 && upper < -0.21 && bend > 142 && lift > 125);
   }
   return null;
 }
@@ -171,7 +223,7 @@ function floorPhase(movement, side, standing) {
       Math.abs(shoulder.y - standing.shoulderY) < standing.height * 0.16);
   }
   const seated = movement === "situp";
-  return cyclePhase(Math.abs(inclination) < 0.17 && angle > 115,
+  return cyclePhase(Math.abs(inclination) < 0.17 && angle > 110,
     standing && inclination > (seated ? 0.73 : 0.34) && angle < (seated ? 95 : 119) &&
     standing.shoulderY - shoulder.y > standing.height * (seated ? 0.54 : 0.28) &&
     Math.abs(hip.y - standing.hipY) < standing.height * 0.22);
@@ -183,8 +235,8 @@ function jackPhase(sides) {
   const height = first.hip.y - first.shoulder.y;
   if (height < 0.06) return null;
   const spread = Math.abs(first.ankle.x - second.ankle.x) / height;
-  return cyclePhase(spread < 0.56 && sides.every(side => side.wrist.y > side.shoulder.y + height * 0.55),
-    spread > 0.86 && sides.every(side => side.wrist.y < side.shoulder.y - height * 0.45));
+  return cyclePhase(spread < 0.79 && sides.every(side => side.wrist.y > side.shoulder.y + height * 0.55),
+    spread > 1 && sides.every(side => side.wrist.y < side.shoulder.y - height * 0.4));
 }
 
 function movementPhase(movement, sides, standing) {
@@ -246,7 +298,9 @@ class RepCounter {
     const recoveringSquat = movement === "squat" && this.expected === "return" && torsoVisible;
     if (now - this.lastSeen > (recoveringSquat ? 1200 : 750)) this.interrupt();
     const push = pushMovements.has(movement);
+    const overhead = movement === "press" || movement === "extension";
     const required = movement === "jack" ? [11, 15, 23, 27]
+      : overhead ? [11, 13, 15]
       : push || armMovements.has(movement) ? [11, 13, 15, 23]
       : movement === "lunge" ? [11, 23, 25, 27] : [11, 23, 25];
     const sides = visibleSides(landmarks, aspect, required);
@@ -260,8 +314,8 @@ class RepCounter {
       const { shoulder, hip } = sides[0];
       const height = this.standing.height;
       const overshoot = movement === "crunch" && hip.y - shoulder.y > height * 0.68;
-      const overhead = movement === "lateral" && sides.every(side => side.wrist.y < side.shoulder.y - height * 0.45);
-      if (overshoot || overhead) this.interrupt();
+      const aboveHead = movement === "lateral" && sides.every(side => side.wrist.y < side.shoulder.y - height * 0.45);
+      if (overshoot || aboveHead) this.interrupt();
     }
     if ((push || armMovements.has(movement)) && this.standing && sides[0]?.offset !== this.standing.offset) {
       if (sides.length > 1) sides.reverse();
@@ -291,12 +345,12 @@ class RepCounter {
     if (now - this.since < 65) return;
     if (phase === "top") {
       const { shoulder, hip, knee, wrist } = sides[0];
-      const higher = !this.standing || (!push && hip.y < this.standing.hipY);
+      const higher = !this.standing || (!overhead && !push && hip.y < this.standing.hipY);
       if (this.expected !== "bottom" || higher) {
         this.standing = {
-          offset: sides[0].offset, gap: knee ? knee.y - hip.y : 0, hipY: hip.y, shoulderY: shoulder.y,
+          offset: sides[0].offset, gap: knee && hip ? knee.y - hip.y : 0, hipY: hip?.y, shoulderY: shoulder.y,
           span,
-          height: Math.hypot(shoulder.x - hip.x, shoulder.y - hip.y),
+          height: overhead ? armLength(sides[0]) : Math.hypot(shoulder.x - hip.x, shoulder.y - hip.y),
           extension: wrist ? wrist.y - shoulder.y : 0, wristY: wrist?.y,
         };
       }

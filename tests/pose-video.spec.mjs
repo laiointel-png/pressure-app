@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { join } from "node:path";
 
 test.beforeEach(async ({ page }) => {
   test.skip(!process.env.PRESSURE_VIDEO_TEST, "Uses the real MediaPipe WASM and hosted model");
@@ -8,11 +9,11 @@ test.beforeEach(async ({ page }) => {
   expect(await page.evaluate(async () => Boolean(await ensurePoseLandmarker()))).toBe(true);
 });
 
-async function replay(page, clip, catalog = false) {
-  return page.evaluate(async ({ clip, catalog }) => {
+async function replay(page, clip, catalog = false, recording = false) {
+  return page.evaluate(async ({ clip, catalog, recording }) => {
     const video = document.createElement("video");
     video.muted = true;
-    const response = await fetch("./assets/form/" + clip + ".mp4");
+    const response = await fetch(recording ? "./qa-recording.mp4" : "./assets/form/" + clip + ".mp4");
     if (!response.ok) throw new Error("Missing clip: " + clip);
     const source = URL.createObjectURL(await response.blob());
     try {
@@ -38,7 +39,8 @@ async function replay(page, clip, catalog = false) {
       }
       const samples = [];
       const length = Math.round(video.duration * 12.5);
-      for (let frame = catalog ? -6 : 0; frame < length + 7; frame++) {
+      const end = recording ? length : length + 7;
+      for (let frame = catalog ? -6 : 0; frame < end; frame++) {
         await new Promise(resolve => {
           video.onseeked = resolve;
           video.currentTime = (Math.max(0, frame) * 0.08 + 0.001) % video.duration;
@@ -48,14 +50,19 @@ async function replay(page, clip, catalog = false) {
         const pose = vision.poseLandmarker.detectForVideo(canvas, window.sampleClock);
         if (frame >= 0) samples.push(pose.landmarks[0] || []);
       }
-      function count(type, frames, ratio = aspect) {
+      function events(type, frames, ratio = aspect) {
         const counter = new RepCounter();
+        const times = [];
         frames.forEach((points, index) => {
+          const previous = counter.count;
           if (points === null) counter.interrupt();
           else counter.observe(type, points, ratio, 80 * (index + 1));
+          if (counter.count > previous) times.push(index * 0.08);
         });
-        return counter.count;
+        return times;
       }
+      if (recording) return events(movement, samples);
+      const count = (...args) => events(...args).length;
       const counts = Object.fromEntries(types.map(type => [type, count(type, samples)]));
       if (!catalog) return counts;
       const period = movement === "lunge" ? length / 2 : length;
@@ -78,8 +85,37 @@ async function replay(page, clip, catalog = false) {
     } finally {
       URL.revokeObjectURL(source);
     }
-  }, { clip, catalog });
+  }, { clip, catalog, recording });
 }
+
+test.describe("Goulart / wger real recordings (CC BY-SA 4.0)", () => {
+  const directory = process.env.PRESSURE_HUMAN_DIR;
+  test.skip(!directory || Boolean(process.env.PRESSURE_TEST_SITE), "Local wger video IDs as silent 12.5 fps MP4 files");
+  const recordings = [
+    [224, "curl", [3.2, 5.6, 7.6, 10]],
+    [227, "hammer", [2.8, 4.8, 7.2, 9.2]],
+    [98, "row", [2, 3.6, 5.6, 7.2, 9.2, 11.2, 12.8, 14.8, 16.4]],
+    [80, "front", [2, 4, 6, 8]],
+    [170, "front", [2, 4, 6.4, 8.4, 10.4]],
+    [111, "press", [2.4, 3.6, 5.2, 7.2, 8.8, 10.8]],
+    [112, "press", [1.2, 3.2, 4.8, 6.8]],
+    [194, "bench", [4.4, 7.6, 10.8]],
+    [208, "dblunge", [3.6, 6.4, 8.8, 11.6, 14.4, 17.6]],
+  ];
+  for (const [videoId, exercise, expected] of recordings) {
+    test(`${exercise} returns to start once per rep (wger ${videoId})`, async ({ page }) => {
+      const url = new URL("./qa-recording.mp4", page.url());
+      await page.route(url.href, route => route.fulfill({
+        path: join(directory, videoId + ".mp4"), contentType: "video/mp4",
+      }));
+      const times = await replay(page, exercise, false, true);
+      expect(times).toHaveLength(expected.length);
+      times.forEach((time, index) => {
+        expect(Math.abs(time - expected[index]), "Rep " + (index + 1)).toBeLessThan(0.55);
+      });
+    });
+  }
+});
 
 test("MediaPipe detects the full movement in each buffered example, not the other three movements", async ({ page }) => {
   for (const clip of ["air", "squat", "hinge", "morning", "pushup", "lunge"]) {
