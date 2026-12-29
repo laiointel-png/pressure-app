@@ -136,6 +136,66 @@ test("front squat uses hip drop and knee compression even when ankles leave the 
   expect(result).toEqual([0, 0, 0, 0, 1, 2, 2]);
 });
 
+test("isolated elbow or knee bends, rotating the phone and incomplete returns cannot finish a rep", async ({ page }) => {
+  for (const movement of Object.keys(poses)) {
+    const counts = await page.evaluate(({ movement, top, bottom }) => {
+      const counter = new RepCounter();
+      let now = 0;
+      function hold(points, aspect = 1) {
+        for (let frame = 0; frame < 8; frame++) {
+          counter.observe(movement, points, aspect, now);
+          now += 80;
+        }
+        return counter.count;
+      }
+      const partial = structuredClone(bottom);
+      for (const joint of [11, 12, 23, 24]) partial[joint] = top[joint];
+      hold(top);
+      hold(partial);
+      const isolated = hold(top);
+      hold(bottom);
+      hold(top, 1.77);
+      const rotated = hold(top);
+      hold(bottom);
+      hold(bottom);
+      return [isolated, rotated, counter.count, hold(top), hold(top)];
+    }, { movement, top: landmarks(movement, false), bottom: landmarks(movement, true) });
+    expect(counts, movement).toEqual([0, 0, 0, 1, 1]);
+  }
+});
+
+test("brief wrist noise and lost knee landmarks do not invent or permanently block reps", async ({ page }) => {
+  const result = await page.evaluate(({ top, bottom, lunge, squat, standing }) => {
+    let time = 0;
+    const counter = new RepCounter();
+    function hold(movement, points, frames = 7) {
+      for (let frame = 0; frame < frames; frame++) {
+        counter.observe(movement, points, 1, time);
+        time += 80;
+      }
+      return counter.count;
+    }
+    hold("pushup", top);
+    const noisy = structuredClone(top);
+    noisy[15].y = 0.8;
+    hold("pushup", noisy, 2);
+    hold("pushup", bottom);
+    const first = hold("pushup", top);
+    hold("squat", standing);
+    hold("squat", lunge);
+    lunge[26].visibility = 0.1;
+    hold("squat", lunge, 2);
+    const second = hold("squat", standing);
+    squat[15] = { x: 0.48, y: 0.62, visibility: 1 };
+    hold("squat", squat);
+    return [first, second, hold("squat", standing)];
+  }, {
+    top: landmarks("pushup", false), bottom: landmarks("pushup", true), lunge: landmarks("lunge", true),
+    squat: landmarks("squat", true), standing: landmarks("squat", false),
+  });
+  expect(result).toEqual([1, 1, 2]);
+});
+
 test("six examples play without camera access and respect reduced motion", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 320, height: 568 });
@@ -279,8 +339,17 @@ test("camera counts each exercise, pauses for examples and saves completed steps
   await expect(page.locator("#success-copy")).toContainText("inclusief pauzes");
   const finish = await page.evaluate(() => myFinish());
   expect(finish.durationMs).toBeGreaterThan(40 * 450);
+  await page.click("#coach-result");
+  const coach = page.locator("#coach-panel");
+  await expect(coach).toContainText("40 reps");
+  await expect(coach.locator(".coach-done")).toHaveCount(4);
+  await page.keyboard.press("Escape");
   await page.goto(app + "#home");
   await page.reload();
   await expect(page.locator("#hero-check-count")).toHaveText("4/4");
   expect(await page.evaluate(() => myFinish())).toEqual(finish);
+  await page.click("#coach-home");
+  await expect(coach).toContainText("40 reps");
+  await coach.getByText("Workout maken").click();
+  await expect(coach).toContainText("vanaf morgen");
 });

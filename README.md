@@ -20,15 +20,24 @@ Group invitations show the team and daily agreement before signup. The group car
 can share a challenge in chat without any server. Online members, movement-triggered
 alerts and opt-in Web Push use the [separate single-group service](backend/presence/README.md).
 GitHub Pages hosts only the client. Before the full Playwright suite run
-`npm ci` and `npm ci --prefix backend/presence`.
+`npm ci`, `npm ci --prefix backend/presence` and `npm ci --prefix coach --ignore-scripts`.
 
 ## Preview locally
 
 ```bash
-python3 -m http.server 5173
+npm ci --prefix coach --ignore-scripts
+npm run serve
 ```
 
 Open `http://localhost:5173`.
+
+## Pressure Intelligence
+
+The onboarding planner, Today coach and finish analysis lazy-load a local bundle built with [OpenUI Lang Core](https://github.com/thesysdev/openui/tree/main/packages/lang-core). Rebuild it with `npm run build:coach` after editing `coach/intelligence.js`. Pages builds the same bundle. No model account or API key is required.
+
+The planner accepts 5, 10 or 15 minutes, equipment and a training focus. When the browser reports an already available on-device LanguageModel, submitting a wish asks it to select one of 18 allowed OpenUI programs. Other browsers, timeouts and invalid responses use labelled Dutch keyword matching. Dropdowns work without a language model. Only the typed wish and current planner defaults are passed to that model. It has no tools or access to camera frames, check-ins, payments or group settings.
+
+Today's completed sets keep counts, total movement time and speed rejections on this device per group and day. Tempo excludes rests between reps. The app estimates time using at least 3.2 seconds per rep plus three 45-second breaks. Only the owner can review a proposed group workout in the existing editor; it requires a separate save. A started routine stays locked for that day.
 
 ## Persisted onboarding + group config
 
@@ -80,6 +89,8 @@ The camera screen now uses a pose-first vision layer:
 - Tap **Stemcoach** beside the camera counter for Dutch spoken counts, framing tips and a goal cue. Off by default, remembered on this device. Uses browser speech synthesis (prefers a local Dutch voice), not microphone input. If speech is unavailable, the visual counter and instructions still work.
 
 See `docs/rfdetr-integration.md` and `backend/rfdetr_api_example.py`.
+
+Run `PRESSURE_VIDEO_TEST=1 npm run test:smoke` to include MediaPipe on twelve buffered 3D clips (requires network access to WASM and the model). The video check compares every clip to all four movement families. For device acceptance, open the HTTPS site on iOS Safari and Android Chrome, grant the front camera, perform three complete reps and a half rep per family, then pause or leave the frame during a rep. Confirm only the three full reps count, the overlay follows the person, and stopping releases the camera. The counter measures movement, not equipment or identity; it is not payment evidence.
 
 ## Payment model
 

@@ -1076,7 +1076,7 @@ const vision = {
 };
 
 const poseModelUrl =
-  "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task";
+  "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
 
 const exerciseLibrary = [
   {
@@ -1380,6 +1380,7 @@ function showSheet({
 function closeSheet() {
   const sheet = document.querySelector("#action-sheet");
   if (!sheet) return;
+  closeIntelligence();
   const example = document.querySelector("#movement-example");
   releaseExample?.();
   releaseExample = null;
@@ -1662,6 +1663,7 @@ function syncNav(activeName) {
 }
 
 function showScreen(name) {
+  if (coachSession) closeSheet();
   const screen = screens[name] || screens.home;
   const screenList = Object.values(screens).filter((item) => item && item.classList);
   screenList.forEach((item) => item.classList.remove("active"));
@@ -1948,8 +1950,9 @@ function loadWorkout() {
   if (emptyFeed) emptyFeed.hidden = false;
   workoutKey = key;
   const previous = loadModel()?.workouts?.[key];
-  workout = { day, lastCompleted: previous?.lastCompleted };
+  workout = { day, lastCompleted: previous?.lastCompleted, sets: [] };
   if (previous?.day === day) {
+    if (Array.isArray(previous.sets)) workout.sets = previous.sets.slice(0, 4);
     workout.startedAt = previous.startedAt;
     workout.finishedAt = previous.finishedAt;
   }
@@ -1975,6 +1978,7 @@ function saveWorkout() {
     lastCompleted: workout.lastCompleted,
     startedAt: workout.startedAt,
     finishedAt: workout.finishedAt,
+    sets: workout.sets,
     routine: workout.routine,
     checks: state.todayChecks,
     streak: state.streak,
@@ -2014,6 +2018,8 @@ function updateHome() {
   const left = remainingChecks();
 
   setText("#hero-check-count", `${state.todayChecks}/${exercises.length}`);
+  setText("#coach-preview", state.todayChecks ? "Bekijk je reps en tempo" :
+    state.group.joined ? "Je volgende oefening en groepsdoel" : "Kies een training op tijd en materiaal");
   setText("#home-rank", currentUserRankLabel());
   setText("#profile-streak", String(state.streak));
   setText("#profile-left", left ? `Nog ${left} ${left === 1 ? "oefening" : "oefeningen"} vandaag.` : "Je bent klaar voor vandaag.");
@@ -2024,7 +2030,9 @@ function updateHome() {
   setText("#progress-pill", left ? `Nog ${left} te gaan` : "Alles klaar");
   setText("#today-label", left ? `Vandaag · vóór ${state.group.deadline}` : "Vandaag · voltooid");
   setText("#home-title", left ? current.title : "Training klaar!");
-  const setup = current.movement === "squat" ? "Begin rechtop, van voren of opzij." : "Zet je camera opzij en kom helemaal in beeld.";
+  const setup = current.movement === "squat" ? "Begin rechtop, van voren of opzij." :
+    current.movement === "pushup" ? "Zet je telefoon laag, voor of naast je. Houd je handen in beeld." :
+      "Zet je telefoon naast je en kom helemaal in beeld.";
   setText("#trace-title", routineName(workout.routine));
   setText("#mission-copy", left ? `${current.reps} herhalingen. ${setup}` : "Alle vier de oefeningen zijn afgerond.");
   document.querySelector("#home-example").hidden = !left;
@@ -2904,6 +2912,8 @@ function syncSuccessScreen() {
   const streak = document.querySelector("#success-streak");
 
   const kind = state.successKind || "workout";
+  document.querySelector("#coach-result").classList.toggle("hidden",
+    kind !== "workout" || state.todayChecks !== exercises.length);
   document.querySelector("#success-share").classList.toggle("hidden",
     kind !== "workout" || Boolean(state.apiBase) || state.todayChecks !== exercises.length);
   const nextButton = document.querySelector("#success-next-team");
@@ -3428,7 +3438,7 @@ function movementHint() {
   const exercise = currentExercise();
   if (!counter.tracked) {
     if (exercise.movement === "squat") return "Zorg dat je schouders, heupen en knieën in beeld zijn.";
-    if (exercise.movement === "pushup") return "Ga zijwaarts in beeld met je schouders, armen en heupen zichtbaar.";
+    if (exercise.movement === "pushup") return "Zet je telefoon laag. Houd je schouders, polsen en heupen in beeld.";
     if (exercise.movement === "lunge") return "Zet de camera opzij. Houd beide benen en voeten in beeld.";
     return "Zet de camera opzij. Houd je schouders, heupen en knieën in beeld.";
   }
@@ -3752,6 +3762,7 @@ function captureFrame() {
 async function detectFrame() {
   if (!canTrack() || !vision.stream || vision.pendingFrame || vision.poseLoadPromise) return;
   if (vision.error && vision.poseLandmarker) return;
+  if (vision.stream.getVideoTracks()[0]?.muted) return;
   const session = vision.session;
   const video = document.querySelector("#camera-video");
   if (video.readyState < 2 || !video.videoHeight || video.currentTime === vision.poseLastVideoTime) return;
@@ -3865,8 +3876,6 @@ async function startVision() {
         height: { ideal: 720 },
       };
 
-      // Prefer the selfie camera. Some mobile browsers ignore `ideal: "user"` and still pick the back camera,
-      // so try `exact` first, then fall back to `ideal`.
       let stream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
@@ -3875,7 +3884,7 @@ async function startVision() {
         });
       } catch (error) {
         if (session !== vision.session) return;
-        if (error.name === "NotAllowedError") throw error;
+        if (error.name !== "OverconstrainedError" || navigator.maxTouchPoints > 0) throw error;
         stream = await navigator.mediaDevices.getUserMedia({
           video: { ...baseVideoConstraints, facingMode: { ideal: "user" } },
           audio: false,
@@ -3885,25 +3894,48 @@ async function startVision() {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
+      const track = stream.getVideoTracks?.()[0];
+      const facing = track?.getSettings?.().facingMode;
+      if (!track || (facing && facing !== "user") || /\b(back|rear|environment|achtercamera)\b/i.test(track.label)) {
+        stream.getTracks().forEach(item => item.stop());
+        vision.error = "Geen frontcamera gevonden. Controleer je camera en tik op Opnieuw.";
+        return;
+      }
       vision.stream = stream;
       video.srcObject = stream;
       video.classList.add("is-live");
       vision.requesting = false;
       updateTraceGateUI();
-      stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+      track.addEventListener("mute", () => {
+        if (session !== vision.session) return;
+        vision.counter.interrupt();
+        vision.lastPoseLandmarks = [];
+        vision.overlayChanged = true;
+        updateTraceGateUI();
+      });
+      track.addEventListener("ended", () => {
         if (session !== vision.session) return;
         vision.counter.interrupt();
         vision.error = "Camera onderbroken. Tik op Opnieuw.";
         updateTraceGateUI();
       });
+      video.play().catch(() => {
+        if (session !== vision.session || !video.paused) return;
+        vision.error = "Camera gepauzeerd. Tik op Opnieuw.";
+        updateTraceGateUI();
+      });
       const model = await ensurePoseLandmarker();
       if (session !== vision.session) return;
       if (!model) vision.error = "Herkenning niet geladen. Controleer je verbinding en tik op Opnieuw.";
-    } catch {
+    } catch (error) {
       if (session !== vision.session) return;
+      vision.stream?.getTracks().forEach(track => track.stop());
+      vision.stream = video.srcObject = null;
       video.classList.remove("is-live");
       state.visionMode = "local";
-      vision.error = "Geen camerabeeld. Sta cameratoegang toe en tik op Opnieuw.";
+      vision.error = error.name === "OverconstrainedError" || error.name === "NotFoundError"
+        ? "Geen frontcamera gevonden. Controleer je camera en tik op Opnieuw."
+        : "Geen camerabeeld. Sta cameratoegang toe en tik op Opnieuw.";
     } finally {
       if (session === vision.session) {
         vision.requesting = false;
@@ -3921,6 +3953,8 @@ async function acceptCurrentExercise() {
   }
   if (!canTrack() || vision.counter.count < currentExercise().reps) return;
   const current = currentExercise();
+  const { count, totalMs, rejected } = vision.counter;
+  workout.sets[state.activeExerciseIndex] = { count, totalMs: Math.round(totalMs), rejected };
   addFeedItem(`${current.title} afgerond`, `${vision.counter.count} herhalingen`, "good");
 
   if (state.activeExerciseIndex < exercises.length - 1) {
@@ -5217,6 +5251,93 @@ function updateInvitePreview() {
   syncInviteLinkUI();
 }
 
+const coachSource = document.currentScript.dataset.coach;
+let coachLoading;
+let coachSession;
+
+function loadIntelligence() {
+  if (!coachLoading) coachLoading = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = coachSource;
+    script.onload = () => resolve(window.PressureIntelligence);
+    script.onerror = reject;
+    document.head.append(script);
+  });
+  return coachLoading;
+}
+
+function closeIntelligence() {
+  if (!coachSession) return;
+  coachSession.abort();
+  coachSession = null;
+  const panel = document.querySelector("#coach-panel");
+  panel.hidden = true;
+  panel.replaceChildren();
+  document.querySelector("#coach-close").hidden = true;
+  document.querySelector("#sheet-primary").hidden = false;
+}
+
+async function openIntelligence(setup = false) {
+  if (activeCameraScreen() || isSheetOpen()) return;
+  if (!setup) loadWorkout();
+  const scope = scoreScope();
+  const panel = document.querySelector("#coach-panel");
+  showSheet({
+    label: "Pressure Intelligence", title: setup ? "Maak je workout" : "Jouw coach",
+    message: "Coach laden…", primary: "Sluiten",
+  });
+  const controller = new AbortController();
+  coachSession = controller;
+  document.querySelector("#sheet-secondary").hidden = true;
+  try {
+    const coach = await loadIntelligence();
+    if (controller.signal.aborted) return;
+    const roster = setup ? [] : rankedMembers();
+    const completed = setup ? 0 : state.todayChecks;
+    const currentPlan = setup ? selectedRoutine("onboard") : workout.routine;
+    const props = {
+      setup, completed, canEdit: setup || !state.group.joined,
+      members: roster.length, finished: roster.filter(member => member.score === exercises.length).length,
+      steps: trainingSteps(currentPlan), sets: setup ? [] : workout.sets.slice(0, completed),
+      library: exerciseById, signal: controller.signal,
+      start() {
+        closeSheet();
+        if (scope === scoreScope()) openCamera();
+      },
+      apply(steps) {
+        closeSheet();
+        if (scope !== scoreScope() || (!setup && state.group.joined)) return;
+        const plan = normalizeRoutine({ preset: "custom", steps });
+        if (setup) {
+          showRoutinePicker("onboard", plan, false);
+          scheduleOnboardingDraftSave();
+          const picker = document.querySelector("#onboard-routine");
+          picker.open = true;
+          picker.querySelector("summary").focus();
+        } else {
+          openRoutineEditor(plan);
+          updateInvitePreview();
+        }
+      },
+    };
+    coach.mount(panel, props);
+    setText("#sheet-message", setup ? "Kies je tijd, materiaal en doel." : groupLabel(state.group));
+    panel.hidden = false;
+    document.querySelector("#sheet-primary").hidden = true;
+    document.querySelector("#coach-close").hidden = false;
+    panel.querySelector("button, select")?.focus({ preventScroll: true });
+    panel.parentElement.scrollTop = 0;
+  } catch {
+    coachLoading = null;
+    if (controller.signal.aborted) return;
+    setText("#sheet-message", "De coach kon niet laden. Probeer het opnieuw of train via je overzicht.");
+  }
+}
+
+document.querySelector("#coach-close").addEventListener("click", closeSheet);
+document.querySelector("#coach-setup").addEventListener("click", () => openIntelligence(true));
+document.querySelector("#coach-home").addEventListener("click", () => openIntelligence());
+document.querySelector("#coach-result").addEventListener("click", () => openIntelligence());
 document.querySelector("#open-camera").addEventListener("click", openCamera);
 document.querySelector("#nav-verify").addEventListener("click", openCamera);
 document.querySelector("#camera-ui-toggle")?.addEventListener("click", () => {
@@ -5620,16 +5741,19 @@ document.querySelector("#member-add-form")?.addEventListener("submit", async (ev
   }
 });
 
-document.querySelector("#group-routine").addEventListener("click", () => {
+function openRoutineEditor(proposal) {
   document.querySelector("#create-new-toggle").checked = false;
   showScreen("create");
   screens.create.classList.add("routine-only");
   setText("#create-title", groupLabel(state.group));
   setText("#create-group-form [type=submit]", state.group.joined ? "Terug naar groep" : "Routine opslaan");
   const panel = document.querySelector("#create-routine");
+  if (proposal && !state.group.joined) showRoutinePicker("create", proposal, true);
   panel.open = true;
   panel.querySelector("summary").focus({ preventScroll: true });
-});
+}
+
+document.querySelector("#group-routine").addEventListener("click", () => openRoutineEditor());
 
 document.querySelector("#group-edit-current")?.addEventListener("click", () => {
   document.querySelector("#create-new-toggle").checked = false;

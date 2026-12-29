@@ -732,6 +732,107 @@ svg {
   margin: 24px 0 4px;
 }
 
+.coach-entry {
+  display: grid;
+  grid-template-columns: 32px 1fr auto;
+  align-items: center;
+  text-align: left;
+  gap: 12px;
+  flex: none;
+  margin-top: 12px;
+  border-radius: 17px;
+  padding: 14px;
+  color: var(--text);
+  background: linear-gradient(110deg, var(--orange-soft), transparent), #16161d;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  font: 700 16px/1.3 var(--font-display);
+}
+.coach-entry svg { color: var(--accent); }
+.coach-entry svg:first-child { width: 32px; height: 32px; }
+.coach-entry small, #coach-panel small {
+  display: block;
+  color: #ceced7;
+  font: 500 13px/1.4 var(--font-sans);
+}
+.coach-entry small { margin-top: 2px; }
+.coach-setup {
+  background: transparent;
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 700;
+  min-height: 44px;
+  text-align: left;
+  padding: 0;
+}
+#coach-panel:not([hidden]), .coach-output, .coach-card {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.sheet-panel:has(#coach-panel:not([hidden])) {
+  background: #111116;
+  grid-template-columns: minmax(0, 1fr);
+}
+.sheet-panel #coach-close[hidden] { display: none; }
+.sheet-panel #coach-close {
+  grid-column: 1;
+  grid-row: 1 / 3;
+  justify-self: end;
+  z-index: 1;
+}
+.sheet-panel:has(#coach-panel:not([hidden])) #sheet-label { grid-area: 1 / 1; padding-right: 50px; }
+.sheet-panel:has(#coach-panel:not([hidden])) #sheet-title { grid-area: 2 / 1; padding-right: 50px; }
+.sheet-panel #sheet-primary[hidden], .sheet-panel #sheet-secondary[hidden], .coach-menu:empty { display: none; }
+.coach-card {
+  padding: 14px;
+  border-radius: 16px;
+  background: #202027;
+}
+.coach-tip { background: var(--orange-soft); }
+.coach-card h3 { margin: 0; font: 700 17px/1.25 var(--font-display); }
+.coach-card ol { margin: 0; padding: 0; list-style: none; }
+.coach-card li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 0;
+  font-size: 14px;
+  border-bottom: 1px solid var(--line-strong);
+}
+.coach-card li:last-child { border: 0; padding-bottom: 0; }
+.coach-card b { flex: none; color: var(--accent); font-variant-numeric: tabular-nums; }
+.coach-card .coach-done b { color: var(--green); }
+.coach-menu, .coach-fields {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.coach-fields label:last-child { grid-column: 1 / -1; }
+.coach-fields label { font-size: 13px; font-weight: 600; color: var(--muted); }
+.coach-tab, #coach-panel input, #coach-panel select {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px;
+  border-radius: 12px;
+  background: #222229;
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  font: 500 16px/1.2 var(--font-sans);
+}
+.coach-tab { font-size: 14px; font-weight: 700; }
+.coach-tab[aria-pressed="true"] { color: #101013; background: var(--accent); }
+#coach-panel select { margin-top: 4px; }
+#coach-panel input::placeholder { color: #bfbfc8; }
+#coach-panel :focus-visible { outline: 2px solid white; outline-offset: 2px; }
+@media (max-width: 380px) {
+  .sheet-panel:has(#coach-panel:not([hidden])) { padding: 12px; }
+  .coach-fields { grid-template-columns: minmax(0, 1fr); }
+  .coach-card { padding: 10px; }
+  .coach-card li { flex-wrap: wrap; }
+}
+
 #progress-pill {
   font-size: 14px;
   color: var(--muted);
@@ -1623,9 +1724,7 @@ svg {
   margin: 0 -18px;
   overflow: hidden;
   padding: 0 18px 16px;
-  background:
-    linear-gradient(180deg, rgba(5, 5, 5, 0.08), rgba(5, 5, 5, 0.78)),
-    url("./assets/trace-athlete-lunge.jpg") center top / cover;
+  background: #08080b;
 }
 
 .camera-video,
@@ -1679,6 +1778,7 @@ svg {
 .camera-full .bottom-nav,
 .camera-full .camera-coach,
 .camera-full .vision-panel,
+.camera-ui-hidden #tempo,
 .camera-ui-hidden .camera-actions,
 .camera-ui-hidden .camera-top {
   display: none;

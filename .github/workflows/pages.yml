@@ -26,6 +26,9 @@ jobs:
 
       - name: Verify frontend bundle
         run: |
+          npm ci --prefix coach --ignore-scripts
+          npm run build:coach
+          node --check dist/coach.js
           node --check script.js
           node --check assets/pulse.js
           node --check sw.js
@@ -46,12 +49,16 @@ jobs:
           rm -rf _site
           mkdir -p _site
           cp -v script.js styles.css manifest.webmanifest sw.js .nojekyll _site/
+          mkdir -p _site/dist
+          cp dist/coach.js _site/dist/
+          cp coach/node_modules/@openuidev/lang-core/LICENSE _site/dist/openui-license.txt
+          cp coach/node_modules/zod/LICENSE _site/dist/zod-license.txt
           if [ -d assets ]; then cp -Rv assets _site/assets; fi
           if [ -d docs ]; then cp -Rv docs _site/docs; fi
           if [ -d stitch-screens ]; then cp -Rv stitch-screens _site/stitch-screens; fi
           SHA="${GITHUB_SHA::7}"
           sed "s/?v=dev\"/?v=${SHA}\"/g" index.html > _site/index.html
-          for asset in styles.css script.js assets/movement.js assets/exercise-examples.js assets/pulse.js manifest.webmanifest; do
+          for asset in styles.css script.js dist/coach.js assets/movement.js assets/exercise-examples.js assets/pulse.js manifest.webmanifest; do
             test -s "_site/$asset"
             grep -Fq "\"./${asset}?v=${SHA}\"" _site/index.html
           done
