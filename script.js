@@ -3827,10 +3827,10 @@ async function detectFrame() {
   if (vision.poseLandmarker) {
     try {
       const now = performance.now();
-      const result = vision.poseLandmarker.detectForVideo(video, now);
-      vision.lastPoseLandmarks = result.landmarks?.[0] || [];
+      const movement = currentExercise().movement;
+      vision.lastPoseLandmarks = vision.counter.detectPose(vision.poseLandmarker, video, movement, now);
       const previousPhase = vision.counter.expected;
-      vision.counter.observe(currentExercise().movement, vision.lastPoseLandmarks, video.videoWidth / video.videoHeight, now);
+      vision.counter.observe(movement, vision.lastPoseLandmarks, video.videoWidth / video.videoHeight, now);
       if (!soloSession && previousPhase === "bottom" && vision.counter.expected === "return") {
         if (!workout.startedAt && !state.todayChecks && workout.day === localDay()) {
           workout.startedAt = Date.now() - Math.round(now - (vision.counter.departure ?? now));
@@ -3894,7 +3894,7 @@ async function detectFrame() {
 function stopVision() {
   voiceCoach.stop();
   vision.session += 1;
-  clearInterval(vision.timer);
+  vision.timer?.stop();
   cancelAnimationFrame(vision.raf);
   vision.timer = vision.raf = null;
   vision.pendingFrame = false;
@@ -3912,6 +3912,22 @@ function stopVision() {
   resetTraceGate();
 }
 
+function watchCameraFrames(video) {
+  if (!video.requestVideoFrameCallback) {
+    const timer = window.setInterval(detectFrame, 80);
+    return { stop: () => clearInterval(timer) };
+  }
+  let lastFrame = -Infinity;
+  const sample = (now, frame) => {
+    callback = video.requestVideoFrameCallback(sample);
+    if (frame.mediaTime >= lastFrame && frame.mediaTime - lastFrame < 0.06) return;
+    lastFrame = frame.mediaTime;
+    detectFrame();
+  };
+  let callback = video.requestVideoFrameCallback(sample);
+  return { stop: () => video.cancelVideoFrameCallback(callback) };
+}
+
 async function startVision() {
   if (vision.timer) return;
   const session = ++vision.session;
@@ -3920,7 +3936,7 @@ async function startVision() {
   vision.error = vision.requesting ? "" : "Camera niet beschikbaar. Controleer je browser en tik op Opnieuw.";
   vision.poseLastVideoTime = -1;
   vision.lastRemoteFrame = -Infinity;
-  vision.timer = window.setInterval(detectFrame, 80);
+  vision.timer = watchCameraFrames(video);
   drawVisionLoop();
   resetTraceGate();
   voiceCoach.start();

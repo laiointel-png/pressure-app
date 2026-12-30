@@ -11,7 +11,7 @@ const trackedExercises = (() => {
     front: [sideways, "Sta rechtop met je armen laag.", "Hef je armen voor je.", "Laat je armen weer zakken.", raise],
     row: [sideways, "Buig voorover en laat je armen hangen.", "Trek je ellebogen naar achteren.", "Laat je armen zakken.", ["Trek", "Laat zakken"]],
     upright: [facing, "Sta rechtop met je armen laag.", "Trek de gewichten langs je romp omhoog.", "Laat je armen zakken.", raise],
-    press: ["Kijk naar de telefoon. Laat ruimte boven je hoofd.", "Houd je handen naast je schouders.", "Druk beide armen omhoog.", "Zak terug naar schouderhoogte.", raise],
+    press: ["Kijk naar de telefoon. Houd je handen ook boven je hoofd in beeld.", "Houd je handen naast je schouders.", "Druk beide armen omhoog.", "Zak terug naar schouderhoogte.", raise],
     extension: [sideways, "Begin met gebogen armen achter je hoofd.", "Strek je armen omhoog.", "Buig je ellebogen weer.", raise],
     jack: ["Kijk naar de telefoon. Houd je handen en voeten in beeld.", "Voeten bij elkaar, armen omlaag.", "Spring uit, armen omhoog.", "Spring terug en laat je armen zakken.", ["Open", "Sluit"]],
     bridge: [floor, "Begin op je rug met je heupen laag.", "Til je heupen op.", "Laat je heupen weer zakken.", raise],
@@ -23,7 +23,7 @@ const trackedExercises = (() => {
     squat: [legs, "Begin rechtop.", "Zak door je knieën.", "Kom weer helemaal rechtop."],
     hinge: [legs, "Begin rechtop.", "Buig vanuit je heupen.", "Kom weer helemaal rechtop."],
     lunge: [legs, "Begin rechtop.", "Stap uit en buig beide knieën.", "Stap terug en kom rechtop."],
-    bench: ["Zet je telefoon schuin naast de bank. Houd je armen in beeld.", "Strek je armen boven je borst.", "Laat de gewichten zakken.", "Druk beide gewichten omhoog."],
+    bench: ["Zet je telefoon schuin naast de bank, niet aan het voeteneind. Houd je armen en heupen in beeld.", "Strek je armen boven je borst.", "Laat de gewichten zakken.", "Druk beide gewichten omhoog."],
     kickback: [sideways, "Buig voorover met je ellebogen gebogen.", "Strek je armen naar achteren.", "Buig je ellebogen weer.", ["Strek", "Buig"]],
   };
   const entries = [
